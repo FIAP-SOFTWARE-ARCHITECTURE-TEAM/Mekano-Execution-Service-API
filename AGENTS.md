@@ -1,0 +1,78 @@
+# Mekano Execution Service — Clean Architecture Quarkus API
+
+## Overview
+
+Microserviço de **execução e produção** das Ordens de Serviço do Mekano. Java 17,
+Quarkus 3.36, Maven multi-módulo, Clean Architecture.
+
+Documentação completa em `docs/` (comece por `docs/README.md`).
+Plano de tarefas em `docs/02-plano-de-tarefas.md`.
+
+## Escopo
+
+- **Dentro:** fila de execução, prioridade, diagnóstico, reparo, pausa, histórico operacional,
+  comunicação de finalização ao OS.
+- **Fora:** ciclo de vida macro da OS (OS Service), orçamento/pagamento (Billing),
+  catálogo (Registry), estoque (Supplies).
+- **Comunicação:** REST com o OS para diagnóstico/início de reparo; SQS FIFO para finalização;
+  SNS/SQS FIFO para receber eventos do OS.
+
+## Módulos
+
+```text
+execution-rest (packaging quarkus — entrypoint)
+  ├── execution-application
+  ├── execution-infrastructure
+  └── execution-domain
+execution-application → execution-domain
+execution-infrastructure → execution-domain
+execution-domain — zero framework (só Lombok provided)
+```
+
+Pacote base: `com.fiap.mekano.execution.{domain|application|infrastructure|rest}`.
+
+## Convenções
+
+| Tema | Regra |
+|---|---|
+| Entidades | POJO no domínio, `@Builder(access=PRIVATE)`, factories `criar`/`reconstitute` |
+| ID | PK `Long` + `UUID uuid` único (exposto na API) |
+| VOs | Imutáveis, validam no construtor |
+| Ports | Interfaces puras em `domain/port/in` e `domain/port/out` |
+| Services | `@ApplicationScoped`, injeção por construtor, `@Transactional` nas escritas |
+| Resources | `@RequestScoped`, `@RolesAllowed` (comentado nesta fase), nunca `@Transactional` |
+| DTOs | Input = classe com Bean Validation; Output = `record` |
+| Erros | `AppException(status)` + `ApiExceptionMapper` → `application/problem+json` |
+| Mappers | MapStruct `componentModel = "cdi"` |
+| Auditoria | `createdBy`/`updatedBy` via `BaseEntity` + `AuditoriaListener` |
+| Resiliência | `@Retry`/`@Timeout`/`@CircuitBreaker` nos clients REST |
+| Config | `application.properties` com `${VAR:default}` |
+| Migrations | Flyway em `execution-infrastructure/src/main/resources/db/migration` |
+| Testes | JUnit 5 + Mockito + AssertJ; `@QuarkusTest` + REST Assured; H2 `MODE=PostgreSQL` |
+| Idioma | Javadoc e mensagens de domínio em PT-BR |
+
+## Regras específicas
+
+- **Nunca** acessar o banco de outro serviço.
+- **Nunca** chamar o Supplies; o consumo de peças é do OS.
+- **Nunca** alterar o `StatusOS` diretamente; solicitar ao OS.
+- Toda transição grava `execucao_eventos` na mesma transação.
+- Todo evento de saída passa pelo outbox.
+- Todo evento de entrada é idempotente por `eventId`.
+- `MessageGroupId = osUuid` em todas as publicações FIFO.
+- Autenticação fora de escopo: apenas TODO e roles planejadas.
+
+## Comandos
+
+```bash
+docker compose up -d --build --wait     # banco + LocalStack + API
+./mvnw quarkus:dev -pl execution-rest -am
+./mvnw -B verify
+```
+
+Swagger: `http://localhost:8084/q/swagger-ui` · Health: `/q/health`.
+
+## Status
+
+- Sprint 0 (`start`): fundação, docs, Compose/LocalStack, POM e config.
+- Sprints 1–5: ver `docs/02-plano-de-tarefas.md`.

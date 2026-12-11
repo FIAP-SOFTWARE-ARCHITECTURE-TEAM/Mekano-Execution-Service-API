@@ -31,7 +31,9 @@ jobs:
           cache: maven
 
       - name: Build and verify
-        run: ./mvnw -B verify
+        run: |
+          chmod +x mvnw
+          ./mvnw -B verify
 
       - name: Upload JaCoCo reports
         if: always()
@@ -40,6 +42,9 @@ jobs:
           name: jacoco-reports
           path: "**/target/site/jacoco/**"
           if-no-files-found: ignore
+
+      - name: Validate docker compose
+        run: docker compose config > /dev/null
 
       # Smoke test do runtime. A colecao Postman/Newman sera adicionada
       # quando os endpoints do servico forem implementados.
@@ -51,7 +56,7 @@ jobs:
 
       - name: Show application logs on failure
         if: failure()
-        run: docker compose logs execution-api execution-db
+        run: docker compose logs execution-api execution-db localstack
 
       - name: Stop application stack
         if: always()

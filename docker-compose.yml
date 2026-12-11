@@ -20,6 +20,27 @@ services:
     networks:
       - execution-net
 
+  localstack:
+    image: localstack/localstack:3
+    container_name: execution-localstack
+    restart: unless-stopped
+    ports:
+      - "${LOCALSTACK_PORT:-4566}:4566"
+    environment:
+      SERVICES: sns,sqs
+      AWS_DEFAULT_REGION: ${AWS_REGION:-us-east-1}
+      DEBUG: ${LOCALSTACK_DEBUG:-0}
+    volumes:
+      - ./scripts/localstack-init.sh:/etc/localstack/init/ready.d/init.sh:ro
+    healthcheck:
+      test: [ "CMD-SHELL", "awslocal sns list-topics >/dev/null 2>&1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    networks:
+      - execution-net
+
   execution-api:
     build:
       context: .
@@ -28,15 +49,29 @@ services:
     restart: unless-stopped
     ports:
       - "${EXECUTION_API_PORT:-8084}:8084"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       EXECUTION_DB_URL: jdbc:postgresql://execution-db:5432/${EXECUTION_DB_NAME:-mekano_execution}
       EXECUTION_DB_USER: ${EXECUTION_DB_USER:-mekano}
       EXECUTION_DB_PASSWORD: ${EXECUTION_DB_PASSWORD:-mekano}
       EXECUTION_HTTP_PORT: 8084
       OS_SERVICE_URL: ${OS_SERVICE_URL:-http://host.docker.internal:8080}
+      AWS_ENDPOINT_OVERRIDE: http://localstack:4566
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      QUARKUS_SQS_AWS_CREDENTIALS_TYPE: static
+      QUARKUS_SQS_AWS_CREDENTIALS_STATIC_PROVIDER_ACCESS_KEY_ID: test
+      QUARKUS_SQS_AWS_CREDENTIALS_STATIC_PROVIDER_SECRET_ACCESS_KEY: test
+      EXECUTION_OS_EVENTS_QUEUE_URL: http://localstack:4566/000000000000/execution-os-events.fifo
+      OS_INBOUND_QUEUE_URL: http://localstack:4566/000000000000/os-inbound.fifo
+      EXECUTION_SQS_CONSUMER_ENABLED: ${EXECUTION_SQS_CONSUMER_ENABLED:-true}
+      EXECUTION_OUTBOX_RELAY_ENABLED: ${EXECUTION_OUTBOX_RELAY_ENABLED:-true}
+      EXECUTION_PERMITIR_SIMULACAO: ${EXECUTION_PERMITIR_SIMULACAO:-true}
       QUARKUS_PROFILE: prod
     depends_on:
       execution-db:
+        condition: service_healthy
+      localstack:
         condition: service_healthy
     healthcheck:
       test: [ "CMD-SHELL", "curl -sf http://localhost:8084/q/health/live || exit 1" ]
