@@ -31,7 +31,9 @@ jobs:
           cache: maven
 
       - name: Build and verify
-        run: ./mvnw -B verify
+        run: |
+          chmod +x mvnw
+          ./mvnw -B verify
 
       - name: Upload JaCoCo reports
         if: always()
