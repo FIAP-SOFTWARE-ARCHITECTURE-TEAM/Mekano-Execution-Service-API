@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mekano.local/schemas/ExecucaoFinalizada.json",
+  "title": "ExecucaoFinalizada",
+  "description": "Evento publicado pelo Execution Service ao concluir o reparo de uma OS. Consumido pelo OS Service em os-inbound.fifo.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "eventType",
+    "version",
+    "osUuid",
+    "execucaoUuid",
+    "finalizadaEm",
+    "occurredAt"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identidade do evento. Usada como MessageDeduplicationId e chave de idempotência no OS."
+    },
+    "eventType": {
+      "const": "ExecucaoFinalizada"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+$",
+      "description": "Versão do contrato. Inicia em 1.0."
+    },
+    "osUuid": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID da Ordem de Serviço finalizada."
+    },
+    "execucaoUuid": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID da execução no Execution Service."
+    },
+    "mecanicoUuid": {
+      "type": ["string", "null"],
+      "format": "uuid",
+      "description": "Mecânico responsável. Nulo quando não atribuído."
+    },
+    "observacao": {
+      "type": ["string", "null"],
+      "maxLength": 1000,
+      "description": "Observação final do reparo. Opcional."
+    },
+    "finalizadaEm": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Instante local em que a finalização foi solicitada."
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Instante do evento."
+    }
+  },
+  "examples": [
+    {
+      "eventId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "eventType": "ExecucaoFinalizada",
+      "version": "1.0",
+      "osUuid": "77777777-7777-7777-7777-777777777777",
+      "execucaoUuid": "88888888-8888-8888-8888-888888888888",
+      "mecanicoUuid": "99999999-9999-9999-9999-999999999999",
+      "observacao": "Serviço concluído, freio testado",
+      "finalizadaEm": "2026-12-12T17:30:00",
+      "occurredAt": "2026-12-12T17:30:00"
+    }
+  ]
+}
