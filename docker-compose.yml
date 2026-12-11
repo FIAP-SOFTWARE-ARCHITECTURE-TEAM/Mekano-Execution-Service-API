@@ -1,0 +1,56 @@
+services:
+  execution-db:
+    image: postgres:16-alpine
+    container_name: execution-db
+    restart: unless-stopped
+    ports:
+      - "${EXECUTION_DB_PORT:-5436}:5432"
+    environment:
+      POSTGRES_DB: ${EXECUTION_DB_NAME:-mekano_execution}
+      POSTGRES_USER: ${EXECUTION_DB_USER:-mekano}
+      POSTGRES_PASSWORD: ${EXECUTION_DB_PASSWORD:-mekano}
+    volumes:
+      - execution_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${EXECUTION_DB_USER:-mekano} -d ${EXECUTION_DB_NAME:-mekano_execution}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - execution-net
+
+  execution-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: execution-api
+    restart: unless-stopped
+    ports:
+      - "${EXECUTION_API_PORT:-8084}:8084"
+    environment:
+      EXECUTION_DB_URL: jdbc:postgresql://execution-db:5432/${EXECUTION_DB_NAME:-mekano_execution}
+      EXECUTION_DB_USER: ${EXECUTION_DB_USER:-mekano}
+      EXECUTION_DB_PASSWORD: ${EXECUTION_DB_PASSWORD:-mekano}
+      EXECUTION_HTTP_PORT: 8084
+      OS_SERVICE_URL: ${OS_SERVICE_URL:-http://host.docker.internal:8080}
+      QUARKUS_PROFILE: prod
+    depends_on:
+      execution-db:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -sf http://localhost:8084/q/health/live || exit 1" ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    networks:
+      - execution-net
+
+networks:
+  execution-net:
+    driver: bridge
+
+volumes:
+  execution_db_data:
+    driver: local

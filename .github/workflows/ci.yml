@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - start
+      - "feature/**"
+      - "test/**"
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Build and verify
+        run: ./mvnw -B verify
+
+      - name: Upload JaCoCo reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-reports
+          path: "**/target/site/jacoco/**"
+          if-no-files-found: ignore
+
+      # Smoke test do runtime. A colecao Postman/Newman sera adicionada
+      # quando os endpoints do servico forem implementados.
+      - name: Start application stack (docker compose)
+        run: docker compose up -d --build --wait
+
+      - name: Check health endpoint
+        run: curl -fsS http://localhost:8084/q/health/ready
+
+      - name: Show application logs on failure
+        if: failure()
+        run: docker compose logs execution-api execution-db
+
+      - name: Stop application stack
+        if: always()
+        run: docker compose down -v
