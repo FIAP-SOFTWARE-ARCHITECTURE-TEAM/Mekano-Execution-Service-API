@@ -81,26 +81,26 @@ Materializar a fila de execução e consumir os eventos do OS, admitindo a OS j�
 
 ### Domínio
 
-- [ ] `Execucao` (aggregate) com factories `criar`/`reconstitute`.
-- [ ] `StatusExecucao`: `AGUARDANDO_DIAGNOSTICO`, `EM_DIAGNOSTICO`, `PAUSADA`,
+- [x] `Execucao` (aggregate) com factories `criar`/`reconstitute`.
+- [x] `StatusExecucao`: `AGUARDANDO_DIAGNOSTICO`, `EM_DIAGNOSTICO`, `PAUSADA`,
       `AGUARDANDO_APROVACAO`, `AGUARDANDO_REPARO`, `EM_REPARO`, `FINALIZACAO_SOLICITADA`,
       `FINALIZADA`, `FALHA_FINALIZACAO`, `CANCELADA`.
-- [ ] `FaseExecucao`: `DIAGNOSTICO`, `REPARO`, `ENCERRAMENTO`.
-- [ ] `OrigemEvento`: `EVENTO_OS`, `COMANDO_API`, `RECONCILIACAO`, `SISTEMA`.
-- [ ] `TipoEventoExecucao`: admissão, início/fim de diagnóstico, aprovação, início/pausa/retomada
+- [x] `FaseExecucao`: `DIAGNOSTICO`, `REPARO`, `ENCERRAMENTO`.
+- [x] `OrigemEvento`: `EVENTO_OS`, `COMANDO_API`, `RECONCILIACAO`, `SISTEMA`.
+- [x] `TipoEventoExecucao`: admissão, início/fim de diagnóstico, aprovação, início/pausa/retomada
       de reparo, solicitação/falha/confirmação de finalização, cancelamento.
-- [ ] `ExecucaoEvento` (histórico imutável).
-- [ ] `PrioridadeExecucao` (0–9, default 5) e comandos de admissão/prioridade/mecânico.
-- [ ] `AppException` + `Messages`.
-- [ ] Invariantes de transição e proteção de estados terminais.
+- [x] `ExecucaoEvento` (histórico imutável).
+- [x] `PrioridadeExecucao` (0–9, default 5) e comandos de admissão/prioridade/mecânico.
+- [x] `AppException` + `Messages`.
+- [x] Invariantes de transição e proteção de estados terminais.
 
 ### Application
 
-- [ ] `ExecucaoService`: `admitir` (idempotente por `osUuid`), `alterarPrioridade`,
+- [x] `ExecucaoService`: `admitir` (idempotente por `osUuid`), `alterarPrioridade`,
       `atribuirMecanico`, `consultar`, `listar`, `historico`.
-- [ ] `FilaExecucaoService`: ordenação, cálculo de posição e tempo de espera.
-- [ ] `ProcessedEventsPort` e idempotência por `eventId`.
-- [ ] Mapeamento dos eventos inbound:
+- [x] `FilaExecucaoService`: ordenação, cálculo de posição e tempo de espera.
+- [x] `ProcessedEventsPort` e idempotência por `eventId`.
+- [x] Mapeamento dos eventos inbound:
   - `OrdemDeServicoCriada` → admite `AGUARDANDO_DIAGNOSTICO`;
   - `OsTransitioned` → reconcilia `statusNovo`;
   - `OSExecucaoIniciada` → confirma `EM_REPARO` e grava mecânico;
@@ -109,29 +109,29 @@ Materializar a fila de execução e consumir os eventos do OS, admitindo a OS j�
 
 ### Infrastructure
 
-- [ ] Entities/repos/mappers: `ExecucaoEntity`, `ExecucaoEventoEntity`,
+- [x] Entities/repos/mappers: `ExecucaoEntity`, `ExecucaoEventoEntity`,
       `ProcessedEventEntity`, `OutboxEventEntity`.
-- [ ] Migrations `V1__create_execucoes.sql`, `V2__create_execucao_eventos.sql`,
+- [x] Migrations `V1__create_execucoes.sql`, `V2__create_execucao_eventos.sql`,
       `V3__create_processed_events.sql`, `V4__create_outbox_events.sql`.
-- [ ] `OsEventSqsConsumer`: polling 5s, JSON cru + envelope SNS, DLQ, idempotência.
-- [ ] Configuração SQS/LocalStack e flags de consumer.
+- [x] `OsEventSqsConsumer`: polling 5s, JSON cru + envelope SNS, DLQ, idempotência.
+- [x] Configuração SQS/LocalStack e flags de consumer.
 
 ### REST
 
-- [ ] `FilaResource`: `GET /fila`, `GET /fila/{osUuid}`, `POST /fila`,
+- [x] `FilaResource`: `GET /fila`, `GET /fila/{osUuid}`, `POST /fila`,
       `PATCH /fila/{osUuid}/prioridade`, `PATCH /fila/{osUuid}/mecanico`.
-- [ ] `ExecucaoResource` de leitura: `GET /execucoes`, `GET /execucoes/{osUuid}`,
+- [x] `ExecucaoResource` de leitura: `GET /execucoes`, `GET /execucoes/{osUuid}`,
       `GET /execucoes/{osUuid}/historico`, `GET /execucoes/{osUuid}/status`.
-- [ ] DTOs, mapper MapStruct, `ApiExceptionMapper` (RFC 7807) e OpenAPI.
-- [ ] `@RolesAllowed` comentado com TODO.
+- [x] DTOs, mapper MapStruct, `ApiExceptionMapper` (RFC 7807) e OpenAPI.
+- [x] `@RolesAllowed` comentado com TODO.
 
 ### Testes
 
-- [ ] Domínio: transições válidas/inválidas, prioridade, estados terminais.
-- [ ] Application com Mockito: admissão idempotente, evento duplicado, ordenação.
-- [ ] Repositório H2 + `MigrationSmokeTest`.
-- [ ] Consumer: JSON cru, envelope SNS, evento desconhecido, `eventId` repetido.
-- [ ] REST Assured para fila e consultas.
+- [x] Domínio: transições válidas/inválidas, prioridade, estados terminais.
+- [x] Application com Mockito: admissão idempotente, evento duplicado, ordenação.
+- [x] Repositório H2 + `MigrationSmokeTest`.
+- [x] Consumer: JSON cru, envelope SNS, evento desconhecido, `eventId` repetido.
+- [x] REST Assured para fila e consultas.
 
 ### Critérios de aceite
 

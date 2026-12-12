@@ -1,0 +1,229 @@
+package com.fiap.mekano.execution.domain.model;
+
+import com.fiap.mekano.execution.domain.exception.AppException;
+import com.fiap.mekano.execution.domain.valueobject.PrioridadeExecucao;
+import org.junit.jupiter.api.Test;
+
+import java.time.LocalDateTime;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class ExecucaoTest {
+
+    private static final LocalDateTime AGORA = LocalDateTime.of(2026, 12, 12, 10, 0);
+    private static final UUID OS = UUID.fromString("77777777-7777-7777-7777-777777777777");
+    private static final UUID CLIENTE = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final UUID VEICULO = UUID.fromString("22222222-2222-2222-2222-222222222222");
+    private static final UUID MECANICO = UUID.fromString("99999999-9999-9999-9999-999999999999");
+
+    @Test
+    void deveCriarExecucaoNaFilaComPrioridadePadrao() {
+        Execucao execucao = Execucao.criar(OS, CLIENTE, VEICULO, "Ruído ao frear", null, AGORA);
+
+        assertThat(execucao.getStatus()).isEqualTo(StatusExecucao.AGUARDANDO_DIAGNOSTICO);
+        assertThat(execucao.getFase()).isEqualTo(FaseExecucao.DIAGNOSTICO);
+        assertThat(execucao.getPrioridade()).isEqualTo(PrioridadeExecucao.padrao());
+        assertThat(execucao.getEntrouEm()).isEqualTo(AGORA);
+        assertThat(execucao.getUuid()).isNotNull();
+        assertThat(execucao.estaNaFila()).isTrue();
+    }
+
+    @Test
+    void deveRejeitarDescricaoVazia() {
+        assertThatThrownBy(() -> Execucao.criar(OS, CLIENTE, VEICULO, "  ", null, AGORA))
+                .isInstanceOf(AppException.class)
+                .hasMessageContaining("descricaoProblema");
+    }
+
+    @Test
+    void deveRejeitarOsObrigatoria() {
+        assertThatThrownBy(() -> Execucao.criar(null, CLIENTE, VEICULO, "desc", null, AGORA))
+                .isInstanceOf(AppException.class)
+                .extracting("status").isEqualTo(400);
+    }
+
+    @Test
+    void deveGerarEventoDeAdmissao() {
+        Execucao execucao = Execucao.criar(OS, CLIENTE, VEICULO, "desc", null, AGORA);
+
+        ExecucaoEvento evento = execucao.eventoAdmissao(OrigemEvento.EVENTO_OS, "criada", AGORA);
+
+        assertThat(evento.getTipoEvento()).isEqualTo(TipoEventoExecucao.EXECUCAO_ADMITIDA);
+        assertThat(evento.getStatusAnterior()).isNull();
+        assertThat(evento.getStatusNovo()).isEqualTo(StatusExecucao.AGUARDANDO_DIAGNOSTICO);
+        assertThat(evento.getOrigem()).isEqualTo(OrigemEvento.EVENTO_OS);
+        assertThat(evento.getOsUuid()).isEqualTo(OS);
+        assertThat(evento.getExecucaoUuid()).isEqualTo(execucao.getUuid());
+    }
+
+    @Test
+    void deveAlterarPrioridadeNaFila() {
+        Execucao execucao = Execucao.criar(OS, CLIENTE, VEICULO, "desc", null, AGORA);
+
+        Optional<ExecucaoEvento> evento = execucao.alterarPrioridade(PrioridadeExecucao.de(1), "urgente", AGORA);
+
+        assertThat(execucao.getPrioridade().getValor()).isEqualTo(1);
+        assertThat(evento).isPresent();
+        assertThat(evento.get().getTipoEvento()).isEqualTo(TipoEventoExecucao.PRIORIDADE_ALTERADA);
+        assertThat(evento.get().getPayload()).contains("\"prioridadeAnterior\":5", "\"prioridadeNova\":1");
+    }
+
+    @Test
+    void naoDeveGerarEventoQuandoPrioridadeNaoMuda() {
+        Execucao execucao = Execucao.criar(OS, CLIENTE, VEICULO, "desc", null, AGORA);
+
+        assertThat(execucao.alterarPrioridade(PrioridadeExecucao.de(5), null, AGORA)).isEmpty();
+    }
+
+    @Test
+    void naoDeveAlterarPrioridadeForaDaFila() {
+        Execucao execucao = execucaoEm(StatusExecucao.EM_REPARO, FaseExecucao.REPARO);
+
+        assertThatThrownBy(() -> execucao.alterarPrioridade(PrioridadeExecucao.de(1), null, AGORA))
+                .isInstanceOf(AppException.class)
+                .extracting("status").isEqualTo(422);
+    }
+
+    @Test
+    void deveAtribuirMecanicoNaFila() {
+        Execucao execucao = Execucao.criar(OS, CLIENTE, VEICULO, "desc", null, AGORA);
+
+        Optional<ExecucaoEvento> evento = execucao.atribuirMecanico(MECANICO, "atribuído", AGORA);
+
+        assertThat(execucao.getMecanicoUuid()).isEqualTo(MECANICO);
+        assertThat(evento).isPresent();
+        assertThat(evento.get().getTipoEvento()).isEqualTo(TipoEventoExecucao.MECANICO_ATRIBUIDO);
+    }
+
+    @Test
+    void naoDeveAtribuirMecanicoNulo() {
+        Execucao execucao = Execucao.criar(OS, CLIENTE, VEICULO, "desc", null, AGORA);
+
+        assertThatThrownBy(() -> execucao.atribuirMecanico(null, null, AGORA))
+                .isInstanceOf(AppException.class)
+                .extracting("status").isEqualTo(400);
+    }
+
+    @Test
+    void deveAplicarTransicaoValida() {
+        Execucao execucao = Execucao.criar(OS, CLIENTE, VEICULO, "desc", null, AGORA);
+
+        Optional<ExecucaoEvento> evento = execucao.aplicarStatus(StatusExecucao.EM_DIAGNOSTICO,
+                OrigemEvento.EVENTO_OS, null, AGORA);
+
+        assertThat(execucao.getStatus()).isEqualTo(StatusExecucao.EM_DIAGNOSTICO);
+        assertThat(execucao.getDiagnosticoIniciadoEm()).isEqualTo(AGORA);
+        assertThat(evento).isPresent();
+        assertThat(evento.get().getTipoEvento()).isEqualTo(TipoEventoExecucao.DIAGNOSTICO_INICIADO);
+    }
+
+    @Test
+    void deveIgnorarTransicaoInvalida() {
+        Execucao execucao = Execucao.criar(OS, CLIENTE, VEICULO, "desc", null, AGORA);
+
+        Optional<ExecucaoEvento> evento = execucao.aplicarStatus(StatusExecucao.FINALIZADA,
+                OrigemEvento.EVENTO_OS, null, AGORA);
+
+        assertThat(evento).isEmpty();
+        assertThat(execucao.getStatus()).isEqualTo(StatusExecucao.AGUARDANDO_DIAGNOSTICO);
+    }
+
+    @Test
+    void deveIgnorarStatusRepetido() {
+        Execucao execucao = Execucao.criar(OS, CLIENTE, VEICULO, "desc", null, AGORA);
+
+        assertThat(execucao.aplicarStatus(StatusExecucao.AGUARDANDO_DIAGNOSTICO,
+                OrigemEvento.EVENTO_OS, null, AGORA)).isEmpty();
+    }
+
+    @Test
+    void devePercorrerFluxoAteEmReparo() {
+        Execucao execucao = Execucao.criar(OS, CLIENTE, VEICULO, "desc", null, AGORA);
+
+        assertThat(execucao.aplicarStatus(StatusExecucao.EM_DIAGNOSTICO,
+                OrigemEvento.EVENTO_OS, null, AGORA)).isPresent();
+        assertThat(execucao.aplicarStatus(StatusExecucao.AGUARDANDO_APROVACAO,
+                OrigemEvento.EVENTO_OS, null, AGORA)).isPresent();
+        assertThat(execucao.aplicarStatus(StatusExecucao.AGUARDANDO_REPARO,
+                OrigemEvento.EVENTO_OS, null, AGORA)).isPresent();
+
+        assertThat(execucao.getFase()).isEqualTo(FaseExecucao.REPARO);
+        assertThat(execucao.estaNaFila()).isTrue();
+
+        Optional<ExecucaoEvento> evento = execucao.confirmarExecucaoIniciada(MECANICO,
+                OrigemEvento.EVENTO_OS, "início", AGORA);
+
+        assertThat(execucao.getStatus()).isEqualTo(StatusExecucao.EM_REPARO);
+        assertThat(execucao.getMecanicoUuid()).isEqualTo(MECANICO);
+        assertThat(execucao.getReparoIniciadoEm()).isEqualTo(AGORA);
+        assertThat(evento).isPresent();
+        assertThat(evento.get().getTipoEvento()).isEqualTo(TipoEventoExecucao.REPARO_INICIADO);
+    }
+
+    @Test
+    void naoDeveRegredirEstadoTerminal() {
+        Execucao finalizada = execucaoEm(StatusExecucao.FINALIZADA, FaseExecucao.ENCERRAMENTO);
+        Execucao cancelada = execucaoEm(StatusExecucao.CANCELADA, FaseExecucao.DIAGNOSTICO);
+
+        assertThat(finalizada.aplicarStatus(StatusExecucao.EM_REPARO, OrigemEvento.EVENTO_OS, null, AGORA))
+                .isEmpty();
+        assertThat(finalizada.cancelar("motivo", OrigemEvento.EVENTO_OS, AGORA)).isEmpty();
+        assertThat(cancelada.aplicarStatus(StatusExecucao.EM_DIAGNOSTICO, OrigemEvento.EVENTO_OS, null, AGORA))
+                .isEmpty();
+        assertThat(finalizada.getStatus()).isEqualTo(StatusExecucao.FINALIZADA);
+        assertThat(cancelada.getStatus()).isEqualTo(StatusExecucao.CANCELADA);
+    }
+
+    @Test
+    void deveCancelarExecucaoNaoTerminal() {
+        Execucao execucao = execucaoEm(StatusExecucao.EM_REPARO, FaseExecucao.REPARO);
+
+        Optional<ExecucaoEvento> evento = execucao.cancelar("Cliente desistiu", OrigemEvento.EVENTO_OS, AGORA);
+
+        assertThat(execucao.getStatus()).isEqualTo(StatusExecucao.CANCELADA);
+        assertThat(execucao.getCanceladaEm()).isEqualTo(AGORA);
+        assertThat(execucao.getMotivoCancelamento()).isEqualTo("Cliente desistiu");
+        assertThat(evento).isPresent();
+        assertThat(evento.get().getTipoEvento()).isEqualTo(TipoEventoExecucao.EXECUCAO_CANCELADA);
+        assertThat(execucao.estaNaFila()).isFalse();
+    }
+
+    @Test
+    void deveFinalizarSomenteAposSolicitacao() {
+        Execucao emReparo = execucaoEm(StatusExecucao.EM_REPARO, FaseExecucao.REPARO);
+        Execucao solicitada = execucaoEm(StatusExecucao.FINALIZACAO_SOLICITADA, FaseExecucao.ENCERRAMENTO);
+
+        assertThat(emReparo.finalizar(OrigemEvento.EVENTO_OS, null, AGORA)).isEmpty();
+        assertThat(solicitada.finalizar(OrigemEvento.EVENTO_OS, "ok", AGORA)).isPresent();
+        assertThat(solicitada.getStatus()).isEqualTo(StatusExecucao.FINALIZADA);
+        assertThat(solicitada.getFinalizadaEm()).isEqualTo(AGORA);
+    }
+
+    @Test
+    void deveCalcularAtualizadoEmComoMaiorTimestamp() {
+        Execucao execucao = Execucao.reconstitute(1L, UUID.randomUUID(), OS, CLIENTE, VEICULO, "desc",
+                StatusExecucao.EM_REPARO, FaseExecucao.REPARO, null, PrioridadeExecucao.padrao(),
+                MECANICO, null, null, AGORA, AGORA.plusHours(1), AGORA.plusHours(2),
+                AGORA.plusHours(3), null, null, null, null, 0L);
+
+        assertThat(execucao.atualizadoEm()).isEqualTo(AGORA.plusHours(3));
+    }
+
+    @Test
+    void deveValidarCompatibilidadeDaAdmissao() {
+        Execucao execucao = Execucao.criar(OS, CLIENTE, VEICULO, "desc", null, AGORA);
+
+        assertThat(execucao.admissaoCompativel(CLIENTE, VEICULO, " desc ")).isTrue();
+        assertThat(execucao.admissaoCompativel(CLIENTE, VEICULO, "outra")).isFalse();
+        assertThat(execucao.admissaoCompativel(UUID.randomUUID(), VEICULO, "desc")).isFalse();
+    }
+
+    private Execucao execucaoEm(StatusExecucao status, FaseExecucao fase) {
+        return Execucao.reconstitute(1L, UUID.randomUUID(), OS, CLIENTE, VEICULO, "desc",
+                status, fase, null, PrioridadeExecucao.padrao(), null, null, null,
+                AGORA, null, null, null, null, null, null, null, 0L);
+    }
+}
