@@ -39,7 +39,7 @@ funcionar.
 | C10 | O Billing usa a porta `5435`, a mesma do PostgreSQL do OS | Billing/OS | Conflito no ambiente local | **Ajuste:** mover Billing para `5437` |
 | C11 | Não existe cadastro de mecânico no Registry | Registry | `mecanicoUuid` não é validável | Aceitar UUID opaco; documentar identidade futura |
 | C12 | O OS não tem status `PAUSADA` | OS | Pausa local não reflete no OS | Manter `PAUSADA` só no Execution; OS permanece `EM_DIAGNOSTICO`/`EM_EXECUCAO` |
-| C13 | O OS não persiste a `descricao` do diagnóstico (só publica evento) | OS | Perda de informação | Execution persiste no `execucao_eventos.payload` |
+| C13 | O OS não persiste a `descricao` do diagnóstico (só publica evento) | OS | Perda de informação | Execution persiste no `execucao_eventos.payload` (implementado na Sprint 2) |
 | C14 | O OS proíbe cancelamento em `EM_EXECUCAO` | OS | Cancelamento durante reparo não é possível | Documentar; Execution só reage a `OSCancelada` |
 | C15 | `GET /os/filtro` retorna array sem `totalElements` | OS | Reconciliação limitada | Usar `GET /os` quando precisar de total; limitar janela |
 | C16 | Não há autenticação serviço-a-serviço (sem emissor de token) | Todos | Execution não chama OS autenticado em `%prod` | Dev: segurança desabilitada. Futuro: `service:execution` |

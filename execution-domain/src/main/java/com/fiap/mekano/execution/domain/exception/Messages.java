@@ -103,4 +103,113 @@ public final class Messages {
     public static String eventoInvalido(String motivo) {
         return "Evento inválido: %s".formatted(motivo);
     }
+
+    /**
+     * Diagnóstico não pode ser iniciado no status atual.
+     *
+     * @param status status atual
+     * @return mensagem formatada
+     */
+    public static String diagnosticoNaoIniciavel(StatusExecucao status) {
+        return "O diagnóstico só pode ser iniciado em AGUARDANDO_DIAGNOSTICO ou EM_DIAGNOSTICO; status atual: %s"
+                .formatted(status);
+    }
+
+    /**
+     * Diagnóstico não pode ser finalizado no status atual.
+     *
+     * @param status status atual
+     * @return mensagem formatada
+     */
+    public static String diagnosticoNaoFinalizavel(StatusExecucao status) {
+        return "O diagnóstico só pode ser finalizado em EM_DIAGNOSTICO; status atual: %s".formatted(status);
+    }
+
+    /**
+     * Aprovação simulada somente é permitida em {@code AGUARDANDO_APROVACAO}.
+     *
+     * @param status status atual
+     * @return mensagem formatada
+     */
+    public static String aprovacaoNaoSimulavel(StatusExecucao status) {
+        return "A aprovação só pode ser simulada em AGUARDANDO_APROVACAO; status atual: %s".formatted(status);
+    }
+
+    /**
+     * Simulação de aprovação desabilitada por configuração.
+     *
+     * @return mensagem
+     */
+    public static String simulacaoDesabilitada() {
+        return "A simulação de aprovação está desabilitada neste ambiente";
+    }
+
+    /**
+     * OS indisponível para comunicação síncrona.
+     *
+     * @param osUuid identificador da OS
+     * @return mensagem formatada
+     */
+    public static String osIndisponivel(UUID osUuid) {
+        return "O OS Service está indisponível para a OS %s".formatted(osUuid);
+    }
+
+    /**
+     * OS não encontrada no OS Service.
+     *
+     * @param osUuid identificador da OS
+     * @return mensagem formatada
+     */
+    public static String osNaoEncontrada(UUID osUuid) {
+        return "A OS %s não foi encontrada no OS Service".formatted(osUuid);
+    }
+
+    /**
+     * OS recusou a requisição por payload inválido.
+     *
+     * @param osUuid identificador da OS
+     * @return mensagem formatada
+     */
+    public static String osRecusouRequisicao(UUID osUuid) {
+        return "O OS Service recusou a requisição da OS %s".formatted(osUuid);
+    }
+
+    /**
+     * Integração síncrona com o OS desabilitada por configuração.
+     *
+     * @return mensagem
+     */
+    public static String integracaoOsDesabilitada() {
+        return "A integração com o OS Service está desabilitada neste ambiente";
+    }
+
+    /**
+     * Transição recusada pelo OS.
+     *
+     * @param osUuid      identificador da OS
+     * @param statusAtual status atual retornado pelo OS
+     * @return mensagem formatada
+     */
+    public static String transicaoOsInvalida(UUID osUuid, String statusAtual) {
+        return "O OS %s recusou a transição; status atual no OS: %s".formatted(osUuid, statusAtual);
+    }
+
+    /**
+     * Transição recusada pelo OS antes da reconciliação.
+     *
+     * @param osUuid identificador da OS
+     * @return mensagem formatada
+     */
+    public static String transicaoOsRecusada(UUID osUuid) {
+        return "O OS Service recusou a transição da OS %s".formatted(osUuid);
+    }
+
+    /**
+     * Diagnóstico sem descrição.
+     *
+     * @return mensagem
+     */
+    public static String diagnosticoSemDescricao() {
+        return "A descrição do diagnóstico é obrigatória";
+    }
 }

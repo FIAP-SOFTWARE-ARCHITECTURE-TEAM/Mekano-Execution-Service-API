@@ -77,4 +77,6 @@ Swagger: `http://localhost:8084/q/swagger-ui` · Health: `/q/health`.
 - Sprint 0 (`start`): fundação, docs, Compose/LocalStack, POM e config.
 - Sprint 1 (`feature/sprint-1-fila-e-eventos`): domínio, serviços de aplicação, persistência
   (V1–V4), consumer SQS FIFO, endpoints REST, testes e suíte verde.
-- Sprints 2–5: ver `docs/02-plano-de-tarefas.md`.
+- Sprint 2 (`feature/sprint-2-diagnostico`): `OsServiceClient` resiliente, comandos de
+  diagnóstico, simulação de aprovação, endpoints REST e testes.
+- Sprints 3–5: ver `docs/02-plano-de-tarefas.md`.

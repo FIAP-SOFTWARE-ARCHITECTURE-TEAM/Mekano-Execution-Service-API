@@ -4,8 +4,8 @@
 
 > **Prefixo dos endpoints:** `/api/v1` · **Porta:** `8084` · **Banco:** `mekano_execution`
 >
-> **Status:** Sprint 1 (`feature/sprint-1-fila-e-eventos`) — fila, admissão da OS,
-> consumer de eventos e idempotência implementados. Consulte `docs/02-plano-de-tarefas.md`.
+> **Status:** Sprint 2 (`feature/sprint-2-diagnostico`) — diagnóstico conduzido pelo Execution
+> com chamadas REST resilientes ao OS e histórico local. Consulte `docs/02-plano-de-tarefas.md`.
 
 ## Navegação
 

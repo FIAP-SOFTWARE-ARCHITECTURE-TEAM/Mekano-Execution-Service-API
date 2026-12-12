@@ -6,6 +6,9 @@ import com.fiap.mekano.execution.domain.model.Pagina;
 import com.fiap.mekano.execution.domain.port.in.command.AdmitirExecucaoCommand;
 import com.fiap.mekano.execution.domain.port.in.command.AlterarPrioridadeCommand;
 import com.fiap.mekano.execution.domain.port.in.command.AtribuirMecanicoCommand;
+import com.fiap.mekano.execution.domain.port.in.command.FinalizarDiagnosticoCommand;
+import com.fiap.mekano.execution.domain.port.in.command.IniciarDiagnosticoCommand;
+import com.fiap.mekano.execution.domain.port.in.command.SimularAprovacaoCommand;
 import com.fiap.mekano.execution.domain.port.in.query.FiltroExecucao;
 import com.fiap.mekano.execution.domain.port.in.query.ResultadoAdmissao;
 
@@ -40,6 +43,31 @@ public interface ExecucaoUseCase {
      * @return execução atualizada
      */
     Execucao atribuirMecanico(AtribuirMecanicoCommand comando);
+
+    /**
+     * Inicia o diagnóstico da OS, solicitando a transição ao OS Service.
+     *
+     * @param comando dados do início do diagnóstico
+     * @return execução atualizada
+     */
+    Execucao iniciarDiagnostico(IniciarDiagnosticoCommand comando);
+
+    /**
+     * Finaliza o diagnóstico da OS, solicitando a transição ao OS Service e registrando
+     * descrição e itens no histórico local.
+     *
+     * @param comando dados da finalização
+     * @return execução atualizada
+     */
+    Execucao finalizarDiagnostico(FinalizarDiagnosticoCommand comando);
+
+    /**
+     * Simula a aprovação do orçamento (dev/test), avançando para {@code AGUARDANDO_REPARO}.
+     *
+     * @param comando dados da simulação
+     * @return execução atualizada
+     */
+    Execucao simularAprovacao(SimularAprovacaoCommand comando);
 
     /**
      * Consulta a execução de uma OS.

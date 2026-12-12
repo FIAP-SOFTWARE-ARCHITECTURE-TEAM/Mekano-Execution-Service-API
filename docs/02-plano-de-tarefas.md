@@ -151,23 +151,44 @@ Conduzir o diagnóstico pelo Execution, mantendo o OS como fonte do `StatusOS`.
 
 ### Tarefas
 
-- [ ] `OsServiceClient` (MicroProfile REST Client):
-  - `GET /api/v1/os/{id}` e `GET /api/v1/os/{id}/status`;
-  - `PUT /api/v1/os/{id}/iniciar-diagnostico`;
-  - `PUT /api/v1/os/{id}/finalizar-diagnostico`.
-- [ ] `@Retry`, `@Timeout(3s)`, `@CircuitBreaker` e tratamento de `404`/`422`/`503`.
-- [ ] `iniciarDiagnostico`:
-  - valida estado local `AGUARDANDO_DIAGNOSTICO`/`EM_DIAGNOSTICO`;
-  - chama o OS; em `422`, consulta o status e considera sucesso se já estiver `EM_DIAGNOSTICO`.
-- [ ] `finalizarDiagnostico`:
-  - recebe `descricao` e `itens[]`;
-  - chama o OS;
-  - persiste descrição/itens no histórico local (o OS não persiste a descrição).
-- [ ] Registro de `mecanicoUuid` e observações no histórico.
-- [ ] Endpoint `POST /execucoes/{osUuid}/simular-aprovacao` (dev/test, flag) para destravar o
-      fluxo enquanto o Billing não publica `OrcamentoAprovado`.
-- [ ] Testes com WireMock: sucesso, `422` idempotente, OS indisponível, timeout.
-- [ ] Atualizar `04-contratos-api.md` e `08-conflitos-e-ajustes.md`.
+### Domínio e aplicação
+
+- [x] `OsClientPort`, `StatusOs`, `ItemDiagnostico` e `TipoItemDiagnostico`.
+- [x] Comandos `IniciarDiagnosticoCommand`, `FinalizarDiagnosticoCommand` e
+      `SimularAprovacaoCommand`.
+- [x] `Execucao.iniciarDiagnostico`/`finalizarDiagnostico`/`simularAprovacao` com gravação de
+      histórico.
+- [x] `ExecucaoService` orquestrando a chamada ao OS e a reconciliação em `422`.
+- [x] Registro de `mecanicoUuid`, observações, descrição e itens no histórico local.
+
+### Infrastructure
+
+- [x] `OsServiceRestClient` (`GET /api/v1/os/{id}/status`,
+      `PUT /api/v1/os/{id}/iniciar-diagnostico`, `PUT /api/v1/os/{id}/finalizar-diagnostico`).
+- [x] `OsServiceClient` com `@Retry`, `@Timeout(3s)`, `@CircuitBreaker` e fallback para `503`.
+- [x] Tradução de `400`/`404`/`422`/`503` e flag `mekano.integration.os-service.enabled`.
+
+### REST
+
+- [x] `POST /execucoes/{osUuid}/iniciar-diagnostico`.
+- [x] `POST /execucoes/{osUuid}/finalizar-diagnostico`.
+- [x] `POST /execucoes/{osUuid}/simular-aprovacao` (flag `mekano.execution.permitir-simulacao`).
+- [x] DTOs com Bean Validation e OpenAPI.
+
+### Testes
+
+- [x] Domínio: início/fim de diagnóstico, idempotência e validação de itens.
+- [x] Application com Mockito: sucesso, `422` idempotente, OS indisponível e simulação bloqueada.
+- [x] Adaptador do OS: mapeamento de status e tradução de erros.
+- [x] REST Assured com `@InjectMock` do `OsClientPort`: sucesso, `422`, `503`, validação e
+      histórico.
+
+### Notas de implementação
+
+- `GET /api/v1/os/{id}` não é necessário nesta sprint: a reconciliação usa apenas
+  `GET /api/v1/os/{id}/status`.
+- Os testes de integração do OS usam `@InjectMock` (CDI/Quarkus) em vez de WireMock; o adaptador
+  REST é coberto por testes unitários com Mockito.
 
 ### Critérios de aceite
 
