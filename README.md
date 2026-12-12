@@ -2,9 +2,9 @@
 
 Microserviço de **Execução e Produção** do ecossistema Mekano.
 
-> **Status atual:** Sprint 0 (branch `start`) — fundação do repositório, documentação,
-> Maven multi-módulo, Docker Compose com LocalStack, POM, CI e ambiente local.
-> Os endpoints e casos de uso de negócio serão implementados nos Sprints 1 a 4.
+> **Status atual:** Sprint 1 (branch `feature/sprint-1-fila-e-eventos`) — fila de execução,
+> admissão idempotente da OS, consumer SQS FIFO, idempotência por `eventId` e endpoints REST de
+> fila/consulta. Sprints 2 a 4 seguem o plano.
 
 ---
 
@@ -201,7 +201,7 @@ docker compose up -d --build --wait
 
 As migrations ficam em
 [`execution-infrastructure/src/main/resources/db/migration`](execution-infrastructure/src/main/resources/db/migration)
-e serão criadas no Sprint 1.
+e são versionadas na Sprint 1 (V1–V4).
 
 ## 8. Variáveis de ambiente
 
