@@ -60,7 +60,7 @@ Criar a base documental e de ambiente para os sprints de implementação, sem c�
 - [x] Configurar `application.properties` com datasource, SQS, REST client do OS e flags default `false`.
 - [x] Ajustar CI para o Compose com LocalStack.
 - [x] Documentar os ajustes necessários em OS e Billing (`docs/ajustes-necessarios-integracao-Execution-Service.md`).
-- [ ] Abrir PR `start → main` somente com docs/fundação.
+- [x] Abrir PR `start → main` somente com docs/fundação.
 
 ### Critérios de aceite
 
