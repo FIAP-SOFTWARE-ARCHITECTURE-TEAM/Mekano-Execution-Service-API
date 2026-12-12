@@ -1,10 +1,13 @@
 package com.fiap.mekano.execution.domain.model;
 
 import com.fiap.mekano.execution.domain.exception.AppException;
+import com.fiap.mekano.execution.domain.valueobject.ItemDiagnostico;
 import com.fiap.mekano.execution.domain.valueobject.PrioridadeExecucao;
+import com.fiap.mekano.execution.domain.valueobject.TipoItemDiagnostico;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -219,6 +222,110 @@ class ExecucaoTest {
         assertThat(execucao.admissaoCompativel(CLIENTE, VEICULO, " desc ")).isTrue();
         assertThat(execucao.admissaoCompativel(CLIENTE, VEICULO, "outra")).isFalse();
         assertThat(execucao.admissaoCompativel(UUID.randomUUID(), VEICULO, "desc")).isFalse();
+    }
+
+    @Test
+    void deveIniciarDiagnosticoRegistrandoMecanico() {
+        Execucao execucao = Execucao.criar(OS, CLIENTE, VEICULO, "desc", null, AGORA);
+
+        Optional<ExecucaoEvento> evento = execucao.iniciarDiagnostico(MECANICO, "início", AGORA);
+
+        assertThat(execucao.getStatus()).isEqualTo(StatusExecucao.EM_DIAGNOSTICO);
+        assertThat(execucao.getFase()).isEqualTo(FaseExecucao.DIAGNOSTICO);
+        assertThat(execucao.getMecanicoUuid()).isEqualTo(MECANICO);
+        assertThat(execucao.getDiagnosticoIniciadoEm()).isEqualTo(AGORA);
+        assertThat(evento).isPresent();
+        assertThat(evento.get().getTipoEvento()).isEqualTo(TipoEventoExecucao.DIAGNOSTICO_INICIADO);
+        assertThat(evento.get().getPayload()).contains(MECANICO.toString());
+    }
+
+    @Test
+    void deveSerIdempotenteAoIniciarDiagnosticoJaIniciado() {
+        Execucao execucao = execucaoEm(StatusExecucao.EM_DIAGNOSTICO, FaseExecucao.DIAGNOSTICO);
+
+        assertThat(execucao.iniciarDiagnostico(null, null, AGORA)).isEmpty();
+        assertThat(execucao.iniciarDiagnostico(MECANICO, null, AGORA)).isPresent();
+        assertThat(execucao.iniciarDiagnostico(MECANICO, null, AGORA)).isEmpty();
+        assertThat(execucao.getMecanicoUuid()).isEqualTo(MECANICO);
+    }
+
+    @Test
+    void naoDeveIniciarDiagnosticoForaDaFaseDeDiagnostico() {
+        Execucao emReparo = execucaoEm(StatusExecucao.EM_REPARO, FaseExecucao.REPARO);
+
+        assertThatThrownBy(() -> emReparo.iniciarDiagnostico(null, null, AGORA))
+                .isInstanceOf(AppException.class)
+                .extracting("status").isEqualTo(422);
+    }
+
+    @Test
+    void deveFinalizarDiagnosticoComDescricaoEItens() {
+        Execucao execucao = execucaoEm(StatusExecucao.EM_DIAGNOSTICO, FaseExecucao.DIAGNOSTICO);
+        UUID peca = UUID.fromString("55555555-5555-5555-5555-555555555555");
+        UUID servico = UUID.fromString("33333333-3333-3333-3333-333333333333");
+
+        Optional<ExecucaoEvento> evento = execucao.finalizarDiagnostico(
+                "Pastilhas gastas", List.of(
+                        new ItemDiagnostico(peca, TipoItemDiagnostico.PECA, 4),
+                        new ItemDiagnostico(servico, TipoItemDiagnostico.SERVICO, 1)),
+                "fim", AGORA);
+
+        assertThat(execucao.getStatus()).isEqualTo(StatusExecucao.AGUARDANDO_APROVACAO);
+        assertThat(execucao.getDiagnosticoFinalizadoEm()).isEqualTo(AGORA);
+        assertThat(evento).isPresent();
+        assertThat(evento.get().getTipoEvento()).isEqualTo(TipoEventoExecucao.DIAGNOSTICO_FINALIZADO);
+        assertThat(evento.get().getPayload())
+                .contains("Pastilhas gastas", peca.toString(), "\"tipo\":\"PECA\"", "\"quantidade\":4");
+    }
+
+    @Test
+    void deveEscaparCaracteresEspeciaisNoPayloadDoDiagnostico() {
+        Execucao execucao = execucaoEm(StatusExecucao.EM_DIAGNOSTICO, FaseExecucao.DIAGNOSTICO);
+
+        Optional<ExecucaoEvento> evento = execucao.finalizarDiagnostico(
+                "Linha 1\nLinha\t\"2\"", List.of(), null, AGORA);
+
+        assertThat(evento).isPresent();
+        assertThat(evento.get().getPayload())
+                .contains("Linha 1\\nLinha\\t\\\"2\\\"")
+                .doesNotContain("\n")
+                .doesNotContain("\t");
+    }
+
+    @Test
+    void naoDeveFinalizarDiagnosticoSemDescricao() {
+        Execucao execucao = execucaoEm(StatusExecucao.EM_DIAGNOSTICO, FaseExecucao.DIAGNOSTICO);
+
+        assertThatThrownBy(() -> execucao.finalizarDiagnostico(" ", List.of(), null, AGORA))
+                .isInstanceOf(AppException.class)
+                .extracting("status").isEqualTo(400);
+    }
+
+    @Test
+    void deveSimularAprovacaoSomenteEmAguardandoAprovacao() {
+        Execucao aguardando = execucaoEm(StatusExecucao.AGUARDANDO_APROVACAO, FaseExecucao.DIAGNOSTICO);
+        Execucao naFila = Execucao.criar(OS, CLIENTE, VEICULO, "desc", null, AGORA);
+
+        assertThat(aguardando.simularAprovacao("simulada", AGORA)).isPresent();
+        assertThat(aguardando.getStatus()).isEqualTo(StatusExecucao.AGUARDANDO_REPARO);
+        assertThatThrownBy(() -> naFila.simularAprovacao(null, AGORA))
+                .isInstanceOf(AppException.class)
+                .extracting("status").isEqualTo(422);
+    }
+
+    @Test
+    void deveValidarItemDiagnostico() {
+        UUID referencia = UUID.randomUUID();
+
+        assertThatThrownBy(() -> new ItemDiagnostico(null, TipoItemDiagnostico.PECA, 1))
+                .isInstanceOf(AppException.class)
+                .extracting("status").isEqualTo(400);
+        assertThatThrownBy(() -> new ItemDiagnostico(referencia, null, 1))
+                .isInstanceOf(AppException.class)
+                .extracting("status").isEqualTo(400);
+        assertThatThrownBy(() -> new ItemDiagnostico(referencia, TipoItemDiagnostico.SERVICO, 0))
+                .isInstanceOf(AppException.class)
+                .extracting("status").isEqualTo(400);
     }
 
     private Execucao execucaoEm(StatusExecucao status, FaseExecucao fase) {

@@ -6,19 +6,26 @@ import com.fiap.mekano.execution.domain.model.Execucao;
 import com.fiap.mekano.execution.domain.model.ExecucaoEvento;
 import com.fiap.mekano.execution.domain.model.OrigemEvento;
 import com.fiap.mekano.execution.domain.model.Pagina;
+import com.fiap.mekano.execution.domain.model.StatusExecucao;
 import com.fiap.mekano.execution.domain.port.in.ExecucaoUseCase;
 import com.fiap.mekano.execution.domain.port.in.command.AdmitirExecucaoCommand;
 import com.fiap.mekano.execution.domain.port.in.command.AlterarPrioridadeCommand;
 import com.fiap.mekano.execution.domain.port.in.command.AtribuirMecanicoCommand;
+import com.fiap.mekano.execution.domain.port.in.command.FinalizarDiagnosticoCommand;
+import com.fiap.mekano.execution.domain.port.in.command.IniciarDiagnosticoCommand;
+import com.fiap.mekano.execution.domain.port.in.command.SimularAprovacaoCommand;
 import com.fiap.mekano.execution.domain.port.in.query.FiltroExecucao;
 import com.fiap.mekano.execution.domain.port.in.query.ResultadoAdmissao;
 import com.fiap.mekano.execution.domain.port.out.ExecucaoEventoRepositoryPort;
 import com.fiap.mekano.execution.domain.port.out.ExecucaoRepositoryPort;
+import com.fiap.mekano.execution.domain.port.out.OsClientPort;
 import com.fiap.mekano.execution.domain.port.out.RelogioPort;
 import com.fiap.mekano.execution.domain.valueobject.PrioridadeExecucao;
+import com.fiap.mekano.execution.domain.valueobject.StatusOs;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -33,6 +40,8 @@ public class ExecucaoService implements ExecucaoUseCase {
     private final ExecucaoRepositoryPort execucaoRepository;
     private final ExecucaoEventoRepositoryPort eventoRepository;
     private final RelogioPort relogio;
+    private final OsClientPort osClientPort;
+    private final boolean permitirSimulacao;
 
     /**
      * Cria o serviço.
@@ -40,14 +49,21 @@ public class ExecucaoService implements ExecucaoUseCase {
      * @param execucaoRepository repositório de execuções
      * @param eventoRepository   repositório de histórico
      * @param relogio            relógio de domínio
+     * @param osClientPort       porta de integração com o OS Service
+     * @param permitirSimulacao  flag de simulação de aprovação (dev/test)
      */
     @Inject
     public ExecucaoService(ExecucaoRepositoryPort execucaoRepository,
                            ExecucaoEventoRepositoryPort eventoRepository,
-                           RelogioPort relogio) {
+                           RelogioPort relogio,
+                           OsClientPort osClientPort,
+                           @ConfigProperty(name = "mekano.execution.permitir-simulacao",
+                                   defaultValue = "true") boolean permitirSimulacao) {
         this.execucaoRepository = execucaoRepository;
         this.eventoRepository = eventoRepository;
         this.relogio = relogio;
+        this.osClientPort = osClientPort;
+        this.permitirSimulacao = permitirSimulacao;
     }
 
     @Override
@@ -106,6 +122,93 @@ public class ExecucaoService implements ExecucaoUseCase {
         Execucao salva = execucaoRepository.salvar(execucao);
         evento.ifPresent(eventoRepository::salvar);
         return salva;
+    }
+
+    @Override
+    @Transactional
+    public Execucao iniciarDiagnostico(IniciarDiagnosticoCommand comando) {
+        if (comando == null || comando.osUuid() == null) {
+            throw AppException.requisicaoInvalida(Messages.campoObrigatorio("osUuid"));
+        }
+        Execucao execucao = consultar(comando.osUuid());
+        execucao.validarInicioDiagnostico();
+
+        if (execucao.getStatus() != StatusExecucao.EM_DIAGNOSTICO) {
+            solicitarInicioDiagnosticoAoOs(comando.osUuid());
+        }
+
+        Optional<ExecucaoEvento> evento = execucao.iniciarDiagnostico(
+                comando.mecanicoUuid(), comando.observacao(), relogio.agora());
+        Execucao salva = execucaoRepository.salvar(execucao);
+        evento.ifPresent(eventoRepository::salvar);
+        return salva;
+    }
+
+    @Override
+    @Transactional
+    public Execucao finalizarDiagnostico(FinalizarDiagnosticoCommand comando) {
+        if (comando == null || comando.osUuid() == null) {
+            throw AppException.requisicaoInvalida(Messages.campoObrigatorio("osUuid"));
+        }
+        if (comando.descricao() == null || comando.descricao().isBlank()) {
+            throw AppException.requisicaoInvalida(Messages.diagnosticoSemDescricao());
+        }
+        Execucao execucao = consultar(comando.osUuid());
+        execucao.validarFinalizacaoDiagnostico();
+
+        solicitarFinalizacaoDiagnosticoAoOs(comando);
+
+        Optional<ExecucaoEvento> evento = execucao.finalizarDiagnostico(
+                comando.descricao(), comando.itens(), comando.observacao(), relogio.agora());
+        Execucao salva = execucaoRepository.salvar(execucao);
+        evento.ifPresent(eventoRepository::salvar);
+        return salva;
+    }
+
+    @Override
+    @Transactional
+    public Execucao simularAprovacao(SimularAprovacaoCommand comando) {
+        if (comando == null || comando.osUuid() == null) {
+            throw AppException.requisicaoInvalida(Messages.campoObrigatorio("osUuid"));
+        }
+        if (!permitirSimulacao) {
+            throw AppException.proibido(Messages.simulacaoDesabilitada());
+        }
+        Execucao execucao = consultar(comando.osUuid());
+        Optional<ExecucaoEvento> evento = execucao.simularAprovacao(
+                comando.observacao(), relogio.agora());
+        Execucao salva = execucaoRepository.salvar(execucao);
+        evento.ifPresent(eventoRepository::salvar);
+        return salva;
+    }
+
+    private void solicitarInicioDiagnosticoAoOs(UUID osUuid) {
+        try {
+            osClientPort.iniciarDiagnostico(osUuid);
+        } catch (AppException ex) {
+            if (ex.getStatus() != 422) {
+                throw ex;
+            }
+            StatusOs status = osClientPort.consultarStatus(osUuid);
+            if (!status.estaEm("EM_DIAGNOSTICO")) {
+                throw AppException.transicaoInvalida(Messages.transicaoOsInvalida(osUuid, status.status()));
+            }
+        }
+    }
+
+    private void solicitarFinalizacaoDiagnosticoAoOs(FinalizarDiagnosticoCommand comando) {
+        try {
+            osClientPort.finalizarDiagnostico(comando.osUuid(), comando.descricao(), comando.itens());
+        } catch (AppException ex) {
+            if (ex.getStatus() != 422) {
+                throw ex;
+            }
+            StatusOs status = osClientPort.consultarStatus(comando.osUuid());
+            if (!status.estaEm("AGUARDANDO_APROVACAO")) {
+                throw AppException.transicaoInvalida(
+                        Messages.transicaoOsInvalida(comando.osUuid(), status.status()));
+            }
+        }
     }
 
     @Override

@@ -59,6 +59,26 @@ public class AppException extends RuntimeException {
     }
 
     /**
+     * Acesso negado ({@code 403}).
+     *
+     * @param detail detalhe do erro
+     * @return exceção configurada
+     */
+    public static AppException proibido(String detail) {
+        return new AppException(403, BASE_TIPO + "acesso-negado", detail);
+    }
+
+    /**
+     * Serviço dependente indisponível ({@code 503}).
+     *
+     * @param detail detalhe do erro
+     * @return exceção configurada
+     */
+    public static AppException indisponivel(String detail) {
+        return new AppException(503, BASE_TIPO + "servico-indisponivel", detail);
+    }
+
+    /**
      * Transição de estado inválida ({@code 422}).
      *
      * @param detail detalhe do erro

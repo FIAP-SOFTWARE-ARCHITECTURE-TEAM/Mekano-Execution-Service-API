@@ -2,6 +2,7 @@ package com.fiap.mekano.execution.domain.model;
 
 import com.fiap.mekano.execution.domain.exception.AppException;
 import com.fiap.mekano.execution.domain.exception.Messages;
+import com.fiap.mekano.execution.domain.valueobject.ItemDiagnostico;
 import com.fiap.mekano.execution.domain.valueobject.PrioridadeExecucao;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -10,6 +11,7 @@ import lombok.Getter;
 import java.time.LocalDateTime;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -316,6 +318,102 @@ public class Execucao {
     }
 
     /**
+     * Valida se o diagnóstico pode ser iniciado no estado atual.
+     *
+     * @throws AppException {@code 422} quando o status não permite início de diagnóstico
+     */
+    public void validarInicioDiagnostico() {
+        if (status != StatusExecucao.AGUARDANDO_DIAGNOSTICO && status != StatusExecucao.EM_DIAGNOSTICO) {
+            throw AppException.transicaoInvalida(Messages.diagnosticoNaoIniciavel(status));
+        }
+    }
+
+    /**
+     * Inicia o diagnóstico ({@code AGUARDANDO_DIAGNOSTICO → EM_DIAGNOSTICO}).
+     *
+     * <p>Quando já está em {@code EM_DIAGNOSTICO}, a operação é idempotente: apenas atualiza o
+     * mecânico quando informado e diferente do atual.</p>
+     *
+     * @param mecanico   mecânico responsável (opcional)
+     * @param observacao observação opcional
+     * @param agora      instante da operação
+     * @return evento de histórico ou vazio quando nada mudou
+     */
+    public Optional<ExecucaoEvento> iniciarDiagnostico(UUID mecanico, String observacao, LocalDateTime agora) {
+        validarInicioDiagnostico();
+
+        if (status == StatusExecucao.EM_DIAGNOSTICO) {
+            if (mecanico == null || mecanico.equals(mecanicoUuid)) {
+                return Optional.empty();
+            }
+            mecanicoUuid = mecanico;
+            String payload = "{\"mecanicoUuid\":\"%s\"}".formatted(mecanico);
+            return Optional.of(registrarEvento(TipoEventoExecucao.MECANICO_ATRIBUIDO, status, status,
+                    fase, fase, OrigemEvento.COMANDO_API, observacao, payload, agora));
+        }
+
+        if (mecanico != null) {
+            mecanicoUuid = mecanico;
+        }
+        String payload = mecanico == null
+                ? null
+                : "{\"mecanicoUuid\":\"%s\"}".formatted(mecanico);
+        return Optional.of(transicionar(StatusExecucao.EM_DIAGNOSTICO, OrigemEvento.COMANDO_API,
+                observacao, payload, agora));
+    }
+
+    /**
+     * Valida se o diagnóstico pode ser finalizado no estado atual.
+     *
+     * @throws AppException {@code 422} quando o status não é {@code EM_DIAGNOSTICO}
+     */
+    public void validarFinalizacaoDiagnostico() {
+        if (status != StatusExecucao.EM_DIAGNOSTICO) {
+            throw AppException.transicaoInvalida(Messages.diagnosticoNaoFinalizavel(status));
+        }
+    }
+
+    /**
+     * Finaliza o diagnóstico ({@code EM_DIAGNOSTICO → AGUARDANDO_APROVACAO}) e registra a
+     * descrição e os itens sugeridos no histórico local.
+     *
+     * @param descricao  descrição do diagnóstico
+     * @param itens      peças e serviços sugeridos (pode ser nulo)
+     * @param observacao observação opcional
+     * @param agora      instante da operação
+     * @return evento de histórico
+     */
+    public Optional<ExecucaoEvento> finalizarDiagnostico(String descricao,
+                                                         List<ItemDiagnostico> itens,
+                                                         String observacao,
+                                                         LocalDateTime agora) {
+        validarFinalizacaoDiagnostico();
+        if (descricao == null || descricao.isBlank()) {
+            throw AppException.requisicaoInvalida(Messages.diagnosticoSemDescricao());
+        }
+        String descricaoNormalizada = truncar(descricao.trim(), DESCRICAO_MAX);
+        List<ItemDiagnostico> itensNormalizados = itens == null ? List.of() : List.copyOf(itens);
+        String payload = payloadDiagnostico(descricaoNormalizada, itensNormalizados);
+        return Optional.of(transicionar(StatusExecucao.AGUARDANDO_APROVACAO, OrigemEvento.COMANDO_API,
+                observacao, payload, agora));
+    }
+
+    /**
+     * Aplica a aprovação simulada do orçamento ({@code AGUARDANDO_APROVACAO → AGUARDANDO_REPARO}).
+     *
+     * @param observacao observação opcional
+     * @param agora      instante da operação
+     * @return evento de histórico
+     */
+    public Optional<ExecucaoEvento> simularAprovacao(String observacao, LocalDateTime agora) {
+        if (status != StatusExecucao.AGUARDANDO_APROVACAO) {
+            throw AppException.transicaoInvalida(Messages.aprovacaoNaoSimulavel(status));
+        }
+        return Optional.of(transicionar(StatusExecucao.AGUARDANDO_REPARO,
+                OrigemEvento.RECONCILIACAO, observacao, null, agora));
+    }
+
+    /**
      * Confirma a finalização da execução após o evento do OS.
      *
      * @param origem     origem do evento
@@ -516,6 +614,25 @@ public class Execucao {
     }
 
     private static String escapar(String valor) {
-        return valor.replace("\\", "\\\\").replace("\"", "\\\"");
+        return valor.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t");
+    }
+
+    private static String payloadDiagnostico(String descricao, List<ItemDiagnostico> itens) {
+        StringBuilder itensJson = new StringBuilder("[");
+        for (int i = 0; i < itens.size(); i++) {
+            ItemDiagnostico item = itens.get(i);
+            if (i > 0) {
+                itensJson.append(',');
+            }
+            itensJson.append("{\"referenciaUuid\":\"").append(item.referenciaUuid())
+                    .append("\",\"tipo\":\"").append(item.tipo())
+                    .append("\",\"quantidade\":").append(item.quantidade()).append('}');
+        }
+        itensJson.append(']');
+        return "{\"descricao\":\"%s\",\"itens\":%s}".formatted(escapar(descricao), itensJson);
     }
 }
