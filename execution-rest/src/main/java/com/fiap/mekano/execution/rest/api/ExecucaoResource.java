@@ -4,15 +4,25 @@ import com.fiap.mekano.execution.domain.model.FaseExecucao;
 import com.fiap.mekano.execution.domain.model.StatusExecucao;
 import com.fiap.mekano.execution.domain.port.in.ExecucaoUseCase;
 import com.fiap.mekano.execution.domain.port.in.command.FinalizarDiagnosticoCommand;
+import com.fiap.mekano.execution.domain.port.in.command.FinalizarExecucaoCommand;
 import com.fiap.mekano.execution.domain.port.in.command.IniciarDiagnosticoCommand;
+import com.fiap.mekano.execution.domain.port.in.command.IniciarReparoCommand;
+import com.fiap.mekano.execution.domain.port.in.command.PausarExecucaoCommand;
+import com.fiap.mekano.execution.domain.port.in.command.ReprocessarFinalizacaoCommand;
+import com.fiap.mekano.execution.domain.port.in.command.RetomarExecucaoCommand;
 import com.fiap.mekano.execution.domain.port.in.command.SimularAprovacaoCommand;
 import com.fiap.mekano.execution.domain.port.in.query.FiltroExecucao;
+import com.fiap.mekano.execution.domain.port.in.query.ResultadoFinalizacao;
 import com.fiap.mekano.execution.domain.valueobject.ItemDiagnostico;
 import com.fiap.mekano.execution.rest.dto.ExecucaoResponse;
 import com.fiap.mekano.execution.rest.dto.FinalizarDiagnosticoRequest;
+import com.fiap.mekano.execution.rest.dto.FinalizarExecucaoRequest;
 import com.fiap.mekano.execution.rest.dto.HistoricoItemResponse;
 import com.fiap.mekano.execution.rest.dto.IniciarDiagnosticoRequest;
+import com.fiap.mekano.execution.rest.dto.IniciarReparoRequest;
 import com.fiap.mekano.execution.rest.dto.PaginaResponse;
+import com.fiap.mekano.execution.rest.dto.PausarExecucaoRequest;
+import com.fiap.mekano.execution.rest.dto.RetomarExecucaoRequest;
 import com.fiap.mekano.execution.rest.dto.SimularAprovacaoRequest;
 import com.fiap.mekano.execution.rest.dto.StatusExecucaoResponse;
 import com.fiap.mekano.execution.rest.mapper.ExecucaoRestMapper;
@@ -27,6 +37,7 @@ import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 
@@ -187,6 +198,98 @@ public class ExecucaoResource {
         String observacao = request == null ? null : request.getObservacao();
         return mapper.toResponse(execucaoUseCase.simularAprovacao(
                 new SimularAprovacaoCommand(osUuid, observacao)));
+    }
+
+    /**
+     * Inicia o reparo, solicitando a transição ao OS Service.
+     *
+     * @param osUuid  identificador da OS
+     * @param request mecânico obrigatório e observação opcional
+     * @return execução atualizada
+     */
+    @POST
+    @Path("/{osUuid}/iniciar-reparo")
+    @Operation(summary = "Inicia o reparo de uma OS")
+    public ExecucaoResponse iniciarReparo(@PathParam("osUuid") UUID osUuid,
+                                          @Valid IniciarReparoRequest request) {
+        UUID mecanicoUuid = request == null ? null : request.getMecanicoUuid();
+        String observacao = request == null ? null : request.getObservacao();
+        return mapper.toResponse(execucaoUseCase.iniciarReparo(
+                new IniciarReparoCommand(osUuid, mecanicoUuid, observacao)));
+    }
+
+    /**
+     * Pausa localmente a execução, sem alterar o {@code StatusOS}.
+     *
+     * @param osUuid  identificador da OS
+     * @param request motivo obrigatório
+     * @return execução atualizada
+     */
+    @POST
+    @Path("/{osUuid}/pausar")
+    @Operation(summary = "Pausa localmente a execução")
+    public ExecucaoResponse pausar(@PathParam("osUuid") UUID osUuid,
+                                   @Valid PausarExecucaoRequest request) {
+        String motivo = request == null ? null : request.getMotivo();
+        return mapper.toResponse(execucaoUseCase.pausar(
+                new PausarExecucaoCommand(osUuid, motivo)));
+    }
+
+    /**
+     * Retoma a execução pausada para o status anterior.
+     *
+     * @param osUuid  identificador da OS
+     * @param request observação opcional
+     * @return execução atualizada
+     */
+    @POST
+    @Path("/{osUuid}/retomar")
+    @Operation(summary = "Retoma a execução pausada")
+    public ExecucaoResponse retomar(@PathParam("osUuid") UUID osUuid,
+                                    @Valid RetomarExecucaoRequest request) {
+        String observacao = request == null ? null : request.getObservacao();
+        return mapper.toResponse(execucaoUseCase.retomar(
+                new RetomarExecucaoCommand(osUuid, observacao)));
+    }
+
+    /**
+     * Solicita a finalização do reparo via outbox, respondendo {@code 202}.
+     *
+     * @param osUuid  identificador da OS
+     * @param request observação final opcional
+     * @return resposta de aceite da finalização
+     */
+    @POST
+    @Path("/{osUuid}/finalizar")
+    @Operation(summary = "Solicita a finalização assíncrona do reparo")
+    public Response finalizar(@PathParam("osUuid") UUID osUuid,
+                              @Valid FinalizarExecucaoRequest request) {
+        String observacao = request == null ? null : request.getObservacao();
+        ResultadoFinalizacao resultado = execucaoUseCase.finalizar(
+                new FinalizarExecucaoCommand(osUuid, observacao));
+        return Response.status(Response.Status.ACCEPTED)
+                .entity(mapper.toFinalizacao(resultado))
+                .build();
+    }
+
+    /**
+     * Reprocessa uma finalização em {@code FALHA_FINALIZACAO}, respondendo {@code 202}.
+     *
+     * @param osUuid  identificador da OS
+     * @param request observação opcional
+     * @return resposta de aceite da finalização
+     */
+    @POST
+    @Path("/{osUuid}/reprocessar-finalizacao")
+    @Operation(summary = "Reprocessa a finalização de uma execução em falha")
+    public Response reprocessarFinalizacao(@PathParam("osUuid") UUID osUuid,
+                                           @Valid FinalizarExecucaoRequest request) {
+        String observacao = request == null ? null : request.getObservacao();
+        ResultadoFinalizacao resultado = execucaoUseCase.reprocessarFinalizacao(
+                new ReprocessarFinalizacaoCommand(osUuid, observacao));
+        return Response.status(Response.Status.ACCEPTED)
+                .entity(mapper.toFinalizacao(resultado))
+                .build();
     }
 
     private int pagina(Integer page) {

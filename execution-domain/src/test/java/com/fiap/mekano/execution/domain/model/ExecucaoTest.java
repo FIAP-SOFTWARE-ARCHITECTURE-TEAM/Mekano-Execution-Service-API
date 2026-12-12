@@ -328,6 +328,124 @@ class ExecucaoTest {
                 .extracting("status").isEqualTo(400);
     }
 
+    @Test
+    void deveIniciarReparoRegistrandoMecanicoObrigatorio() {
+        Execucao execucao = execucaoEm(StatusExecucao.AGUARDANDO_REPARO, FaseExecucao.REPARO);
+
+        Optional<ExecucaoEvento> evento = execucao.iniciarReparo(MECANICO, "início", AGORA);
+
+        assertThat(execucao.getStatus()).isEqualTo(StatusExecucao.EM_REPARO);
+        assertThat(execucao.getFase()).isEqualTo(FaseExecucao.REPARO);
+        assertThat(execucao.getMecanicoUuid()).isEqualTo(MECANICO);
+        assertThat(execucao.getReparoIniciadoEm()).isEqualTo(AGORA);
+        assertThat(evento).isPresent();
+        assertThat(evento.get().getTipoEvento()).isEqualTo(TipoEventoExecucao.REPARO_INICIADO);
+
+        assertThatThrownBy(() -> execucaoEm(StatusExecucao.AGUARDANDO_REPARO,
+                FaseExecucao.REPARO).iniciarReparo(null, null, AGORA))
+                .isInstanceOf(AppException.class)
+                .extracting("status").isEqualTo(400);
+    }
+
+    @Test
+    void deveSerIdempotenteAoIniciarReparoJaIniciado() {
+        Execucao execucao = execucaoEm(StatusExecucao.EM_REPARO, FaseExecucao.REPARO);
+
+        assertThat(execucao.iniciarReparo(MECANICO, null, AGORA)).isPresent();
+        assertThat(execucao.iniciarReparo(MECANICO, null, AGORA)).isEmpty();
+        assertThat(execucao.getMecanicoUuid()).isEqualTo(MECANICO);
+    }
+
+    @Test
+    void naoDeveIniciarReparoForaDaFaseDeReparo() {
+        Execucao naFila = Execucao.criar(OS, CLIENTE, VEICULO, "desc", null, AGORA);
+
+        assertThatThrownBy(() -> naFila.iniciarReparo(MECANICO, null, AGORA))
+                .isInstanceOf(AppException.class)
+                .extracting("status").isEqualTo(422);
+    }
+
+    @Test
+    void devePausarERetomarParaOStatusAnterior() {
+        Execucao execucao = execucaoEm(StatusExecucao.EM_REPARO, FaseExecucao.REPARO);
+
+        Optional<ExecucaoEvento> pausa = execucao.pausar("Aguardando peça", AGORA);
+
+        assertThat(execucao.getStatus()).isEqualTo(StatusExecucao.PAUSADA);
+        assertThat(execucao.getStatusAnteriorPausa()).isEqualTo(StatusExecucao.EM_REPARO);
+        assertThat(execucao.getMotivoPausa()).isEqualTo("Aguardando peça");
+        assertThat(pausa).isPresent();
+        assertThat(pausa.get().getTipoEvento()).isEqualTo(TipoEventoExecucao.EXECUCAO_PAUSADA);
+
+        Optional<ExecucaoEvento> retomada = execucao.retomar("Peça recebida", AGORA);
+
+        assertThat(execucao.getStatus()).isEqualTo(StatusExecucao.EM_REPARO);
+        assertThat(execucao.getStatusAnteriorPausa()).isNull();
+        assertThat(retomada).isPresent();
+        assertThat(retomada.get().getTipoEvento()).isEqualTo(TipoEventoExecucao.EXECUCAO_RETOMADA);
+    }
+
+    @Test
+    void naoDevePausarSemMotivoNemForaDaExecucao() {
+        Execucao emReparo = execucaoEm(StatusExecucao.EM_REPARO, FaseExecucao.REPARO);
+        Execucao naFila = Execucao.criar(OS, CLIENTE, VEICULO, "desc", null, AGORA);
+
+        assertThatThrownBy(() -> emReparo.pausar(" ", AGORA))
+                .isInstanceOf(AppException.class)
+                .extracting("status").isEqualTo(400);
+        assertThatThrownBy(() -> naFila.pausar("motivo", AGORA))
+                .isInstanceOf(AppException.class)
+                .extracting("status").isEqualTo(422);
+    }
+
+    @Test
+    void naoDeveRetomarSemPausa() {
+        Execucao emReparo = execucaoEm(StatusExecucao.EM_REPARO, FaseExecucao.REPARO);
+
+        assertThatThrownBy(() -> emReparo.retomar(null, AGORA))
+                .isInstanceOf(AppException.class)
+                .extracting("status").isEqualTo(422);
+    }
+
+    @Test
+    void deveSolicitarFinalizacaoEMarcarFalhaEReprocessar() {
+        Execucao execucao = execucaoEm(StatusExecucao.EM_REPARO, FaseExecucao.REPARO);
+
+        Optional<ExecucaoEvento> solicitacao = execucao.solicitarFinalizacao("fim", AGORA);
+
+        assertThat(execucao.getStatus()).isEqualTo(StatusExecucao.FINALIZACAO_SOLICITADA);
+        assertThat(execucao.getFinalizacaoSolicitadaEm()).isEqualTo(AGORA);
+        assertThat(solicitacao).isPresent();
+        assertThat(solicitacao.get().getTipoEvento())
+                .isEqualTo(TipoEventoExecucao.FINALIZACAO_SOLICITADA);
+
+        Optional<ExecucaoEvento> falha = execucao.marcarFalhaFinalizacao(null, AGORA);
+
+        assertThat(execucao.getStatus()).isEqualTo(StatusExecucao.FALHA_FINALIZACAO);
+        assertThat(falha).isPresent();
+        assertThat(falha.get().getTipoEvento()).isEqualTo(TipoEventoExecucao.FINALIZACAO_FALHOU);
+
+        Optional<ExecucaoEvento> reprocessamento = execucao.reprocessarFinalizacao("retry", AGORA);
+
+        assertThat(execucao.getStatus()).isEqualTo(StatusExecucao.FINALIZACAO_SOLICITADA);
+        assertThat(reprocessamento).isPresent();
+        assertThat(reprocessamento.get().getTipoEvento())
+                .isEqualTo(TipoEventoExecucao.FINALIZACAO_SOLICITADA);
+    }
+
+    @Test
+    void naoDeveFinalizarForaDeEmReparoNemReprocessarForaDeFalha() {
+        Execucao naFila = Execucao.criar(OS, CLIENTE, VEICULO, "desc", null, AGORA);
+        Execucao emReparo = execucaoEm(StatusExecucao.EM_REPARO, FaseExecucao.REPARO);
+
+        assertThatThrownBy(() -> naFila.solicitarFinalizacao(null, AGORA))
+                .isInstanceOf(AppException.class)
+                .extracting("status").isEqualTo(422);
+        assertThatThrownBy(() -> emReparo.reprocessarFinalizacao(null, AGORA))
+                .isInstanceOf(AppException.class)
+                .extracting("status").isEqualTo(422);
+    }
+
     private Execucao execucaoEm(StatusExecucao status, FaseExecucao fase) {
         return Execucao.reconstitute(1L, UUID.randomUUID(), OS, CLIENTE, VEICULO, "desc",
                 status, fase, null, PrioridadeExecucao.padrao(), null, null, null,

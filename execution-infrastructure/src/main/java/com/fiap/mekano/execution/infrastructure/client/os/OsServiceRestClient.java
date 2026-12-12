@@ -51,4 +51,14 @@ public interface OsServiceRestClient {
     @PUT
     @Path("/{id}/finalizar-diagnostico")
     void finalizarDiagnostico(@PathParam("id") UUID id, DiagnosticoOsRequest request);
+
+    /**
+     * Solicita o início da execução ({@code AGUARDANDO_EXECUCAO → EM_EXECUCAO}).
+     *
+     * @param id      identificador da OS
+     * @param request mecânico e observação
+     */
+    @PUT
+    @Path("/{id}/iniciar-execucao")
+    void iniciarExecucao(@PathParam("id") UUID id, IniciarExecucaoOsRequest request);
 }

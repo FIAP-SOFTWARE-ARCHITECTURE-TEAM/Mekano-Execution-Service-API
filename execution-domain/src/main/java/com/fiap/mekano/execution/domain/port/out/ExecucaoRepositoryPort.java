@@ -3,6 +3,7 @@ package com.fiap.mekano.execution.domain.port.out;
 import com.fiap.mekano.execution.domain.model.Execucao;
 import com.fiap.mekano.execution.domain.model.FaseExecucao;
 import com.fiap.mekano.execution.domain.model.Pagina;
+import com.fiap.mekano.execution.domain.model.StatusExecucao;
 import com.fiap.mekano.execution.domain.port.in.query.FiltroExecucao;
 import com.fiap.mekano.execution.domain.port.in.query.FiltroFila;
 
@@ -82,4 +83,13 @@ public interface ExecucaoRepositoryPort {
      * @return quantidade de itens à frente
      */
     long contarAntesNaFila(FaseExecucao fase, int prioridade, LocalDateTime entrouEm, Long id);
+
+    /**
+     * Lista execuções nos status informados, da mais antiga para a mais recente.
+     *
+     * @param statuses status desejados
+     * @param limite   quantidade máxima de execuções
+     * @return execuções encontradas
+     */
+    List<Execucao> listarPorStatuses(List<StatusExecucao> statuses, int limite);
 }

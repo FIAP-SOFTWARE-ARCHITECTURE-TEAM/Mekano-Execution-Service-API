@@ -79,4 +79,6 @@ Swagger: `http://localhost:8084/q/swagger-ui` · Health: `/q/health`.
   (V1–V4), consumer SQS FIFO, endpoints REST, testes e suíte verde.
 - Sprint 2 (`feature/sprint-2-diagnostico`): `OsServiceClient` resiliente, comandos de
   diagnóstico, simulação de aprovação, endpoints REST e testes.
-- Sprints 3–5: ver `docs/02-plano-de-tarefas.md`.
+- Sprint 3 (`feature/sprint-3-reparo-e-finalizacao`): reparo, pausa/retomada, finalização
+  assíncrona via outbox/relay, consumer de confirmação, timeout/reconciliação e testes.
+- Sprints 4–5: ver `docs/02-plano-de-tarefas.md`.
