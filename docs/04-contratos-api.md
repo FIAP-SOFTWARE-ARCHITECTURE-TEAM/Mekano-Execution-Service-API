@@ -4,7 +4,7 @@
 **Formato:** `application/json`
 **Erros:** `application/problem+json` (RFC 7807)
 
-> **Status:** contrato planejado para os Sprints 1–3. Os endpoints ainda não estão implementados.
+> **Status:** contrato implementado até o Sprint 3 (reparo e finalização assíncrona).
 
 ---
 
@@ -321,9 +321,11 @@ O OS **não** é alterado (continua em `EM_DIAGNOSTICO`/`EM_EXECUCAO`).
 ```json
 {
   "osUuid": "77777777-7777-7777-7777-777777777777",
+  "execucaoUuid": "88888888-8888-8888-8888-888888888888",
   "status": "FINALIZACAO_SOLICITADA",
   "eventId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-  "mensagem": "Finalização enviada ao OS Service"
+  "mensagem": "Finalização enviada ao OS Service",
+  "finalizacaoSolicitadaEm": "2026-12-12T17:30:00"
 }
 ```
 

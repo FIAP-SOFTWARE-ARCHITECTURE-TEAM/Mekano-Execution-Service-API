@@ -7,10 +7,16 @@ import com.fiap.mekano.execution.domain.port.in.command.AdmitirExecucaoCommand;
 import com.fiap.mekano.execution.domain.port.in.command.AlterarPrioridadeCommand;
 import com.fiap.mekano.execution.domain.port.in.command.AtribuirMecanicoCommand;
 import com.fiap.mekano.execution.domain.port.in.command.FinalizarDiagnosticoCommand;
+import com.fiap.mekano.execution.domain.port.in.command.FinalizarExecucaoCommand;
 import com.fiap.mekano.execution.domain.port.in.command.IniciarDiagnosticoCommand;
+import com.fiap.mekano.execution.domain.port.in.command.IniciarReparoCommand;
+import com.fiap.mekano.execution.domain.port.in.command.PausarExecucaoCommand;
+import com.fiap.mekano.execution.domain.port.in.command.ReprocessarFinalizacaoCommand;
+import com.fiap.mekano.execution.domain.port.in.command.RetomarExecucaoCommand;
 import com.fiap.mekano.execution.domain.port.in.command.SimularAprovacaoCommand;
 import com.fiap.mekano.execution.domain.port.in.query.FiltroExecucao;
 import com.fiap.mekano.execution.domain.port.in.query.ResultadoAdmissao;
+import com.fiap.mekano.execution.domain.port.in.query.ResultadoFinalizacao;
 
 import java.util.UUID;
 
@@ -68,6 +74,47 @@ public interface ExecucaoUseCase {
      * @return execução atualizada
      */
     Execucao simularAprovacao(SimularAprovacaoCommand comando);
+
+    /**
+     * Inicia o reparo da OS, solicitando a transição ao OS Service e registrando o mecânico.
+     *
+     * @param comando dados do início do reparo
+     * @return execução atualizada
+     */
+    Execucao iniciarReparo(IniciarReparoCommand comando);
+
+    /**
+     * Pausa localmente a execução, sem alterar o {@code StatusOS}.
+     *
+     * @param comando dados da pausa
+     * @return execução atualizada
+     */
+    Execucao pausar(PausarExecucaoCommand comando);
+
+    /**
+     * Retoma localmente a execução para o status anterior à pausa.
+     *
+     * @param comando dados da retomada
+     * @return execução atualizada
+     */
+    Execucao retomar(RetomarExecucaoCommand comando);
+
+    /**
+     * Solicita a finalização do reparo, gravando {@code ExecucaoFinalizada} no outbox na mesma
+     * transação e mudando para {@code FINALIZACAO_SOLICITADA}.
+     *
+     * @param comando dados da finalização
+     * @return execução atualizada e identidade do evento
+     */
+    ResultadoFinalizacao finalizar(FinalizarExecucaoCommand comando);
+
+    /**
+     * Reprocessa uma finalização em {@code FALHA_FINALIZACAO}, recolocando o evento no outbox.
+     *
+     * @param comando dados do reprocessamento
+     * @return execução atualizada e identidade do evento
+     */
+    ResultadoFinalizacao reprocessarFinalizacao(ReprocessarFinalizacaoCommand comando);
 
     /**
      * Consulta a execução de uma OS.

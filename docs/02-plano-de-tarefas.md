@@ -207,19 +207,20 @@ Executar o reparo, permitir pausa/retomada e finalizar de forma assíncrona com 
 
 ### Tarefas
 
-- [ ] `iniciarReparo` → `PUT /os/{id}/iniciar-execucao` com `mecanicoUuid` obrigatório.
-- [ ] `pausar`/`retomar` locais; OS permanece `EM_EXECUCAO`.
-- [ ] `finalizar` → grava `ExecucaoFinalizada` no outbox e retorna `202` com `FINALIZACAO_SOLICITADA`.
-- [ ] `OutboxRelayJob` (5s, lote 20, 10 tentativas, `MessageGroupId=osUuid`,
+- [x] `iniciarReparo` → `PUT /os/{id}/iniciar-execucao` com `mecanicoUuid` obrigatório.
+- [x] `pausar`/`retomar` locais; OS permanece `EM_EXECUCAO`.
+- [x] `finalizar` → grava `ExecucaoFinalizada` no outbox e retorna `202` com `FINALIZACAO_SOLICITADA`.
+- [x] `OutboxRelayJob` (5s, lote 20, 10 tentativas, `MessageGroupId=osUuid`,
       `MessageDeduplicationId=eventId`).
-- [ ] Consumer de confirmação: `OSFinalizada`, `OsTransitioned(FINALIZADA)`, `OSCancelada`.
-- [ ] `FinalizacaoTimeoutJob`: consulta o OS após N minutos e confirma, mantém falha ou
+- [x] Consumer de confirmação: `OSFinalizada`, `OsTransitioned(FINALIZADA)`, `OSCancelada`.
+- [x] `FinalizacaoTimeoutJob`: consulta o OS após N minutos e confirma, mantém falha ou
       marca `FALHA_FINALIZACAO`.
-- [ ] `ReconciliacaoJob` opcional (flag) por `GET /os/filtro` ou `GET /os`.
-- [ ] `POST /execucoes/{osUuid}/reprocessar-finalizacao`.
-- [ ] Testes: outbox/relay com SQS mockado, consumer, timeout, reconciliação, duplicidade.
-- [ ] Ajuste no OS: consumo de `ExecucaoFinalizada` (documentado e implementado no repo do OS
-      quando autorizado).
+- [x] `ReconciliacaoJob` opcional (flag) por `GET /os/filtro` ou `GET /os`.
+- [x] `POST /execucoes/{osUuid}/reprocessar-finalizacao`.
+- [x] Testes: outbox/relay com SQS mockado, consumer, timeout, reconciliação, duplicidade.
+- [ ] Ajuste no OS: consumo de `ExecucaoFinalizada` (documentado em
+      `docs/integracoes/OsService.md` e `docs/08-conflitos-e-ajustes.md`; implementação depende
+      do repositório do OS).
 
 ### Critérios de aceite
 

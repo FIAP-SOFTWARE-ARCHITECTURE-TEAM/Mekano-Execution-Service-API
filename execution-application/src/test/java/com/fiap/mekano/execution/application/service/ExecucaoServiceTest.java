@@ -17,6 +17,7 @@ import com.fiap.mekano.execution.domain.port.in.query.ResultadoAdmissao;
 import com.fiap.mekano.execution.domain.port.out.ExecucaoEventoRepositoryPort;
 import com.fiap.mekano.execution.domain.port.out.ExecucaoRepositoryPort;
 import com.fiap.mekano.execution.domain.port.out.OsClientPort;
+import com.fiap.mekano.execution.domain.port.out.OutboxEventPort;
 import com.fiap.mekano.execution.domain.port.out.RelogioPort;
 import com.fiap.mekano.execution.domain.valueobject.ItemDiagnostico;
 import com.fiap.mekano.execution.domain.valueobject.PrioridadeExecucao;
@@ -60,12 +61,15 @@ class ExecucaoServiceTest {
     private RelogioPort relogio;
     @Mock
     private OsClientPort osClientPort;
+    @Mock
+    private OutboxEventPort outboxEventPort;
 
     private ExecucaoService service;
 
     @BeforeEach
     void setUp() {
-        service = new ExecucaoService(execucaoRepository, eventoRepository, relogio, osClientPort, true);
+        service = new ExecucaoService(execucaoRepository, eventoRepository, relogio, osClientPort,
+                outboxEventPort, true);
     }
 
     @Test
@@ -296,7 +300,7 @@ class ExecucaoServiceTest {
     @Test
     void deveBloquearSimulacaoQuandoDesabilitada() {
         ExecucaoService bloqueado = new ExecucaoService(
-                execucaoRepository, eventoRepository, relogio, osClientPort, false);
+                execucaoRepository, eventoRepository, relogio, osClientPort, outboxEventPort, false);
 
         assertThatThrownBy(() -> bloqueado.simularAprovacao(
                 new SimularAprovacaoCommand(OS, "simulada")))

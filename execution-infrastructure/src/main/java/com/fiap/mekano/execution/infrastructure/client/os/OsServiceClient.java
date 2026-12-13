@@ -103,6 +103,22 @@ public class OsServiceClient implements OsClientPort {
         }
     }
 
+    @Override
+    @Timeout(value = 3, unit = ChronoUnit.SECONDS)
+    @Retry(retryOn = ProcessingException.class, maxRetries = 2, delay = 200)
+    @CircuitBreaker(requestVolumeThreshold = 4, failureRatio = 0.75, delay = 5000,
+            skipOn = AppException.class)
+    @Fallback(fallbackMethod = "execucaoIndisponivel",
+            applyOn = {FaultToleranceException.class, ProcessingException.class})
+    public void iniciarExecucao(UUID osUuid, UUID mecanicoUuid, String observacao) {
+        exigirHabilitado();
+        try {
+            restClient.iniciarExecucao(osUuid, new IniciarExecucaoOsRequest(mecanicoUuid, observacao));
+        } catch (WebApplicationException ex) {
+            throw traduzir(ex, osUuid);
+        }
+    }
+
     private void exigirHabilitado() {
         if (!habilitado) {
             throw AppException.indisponivel(Messages.integracaoOsDesabilitada());
@@ -128,6 +144,10 @@ public class OsServiceClient implements OsClientPort {
     }
 
     private void finalizacaoIndisponivel(UUID osUuid, String descricao, List<ItemDiagnostico> itens) {
+        throw AppException.indisponivel(Messages.osIndisponivel(osUuid));
+    }
+
+    private void execucaoIndisponivel(UUID osUuid, UUID mecanicoUuid, String observacao) {
         throw AppException.indisponivel(Messages.osIndisponivel(osUuid));
     }
 }

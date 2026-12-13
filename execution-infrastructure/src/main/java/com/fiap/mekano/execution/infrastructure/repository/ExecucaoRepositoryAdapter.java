@@ -123,6 +123,20 @@ public class ExecucaoRepositoryAdapter implements ExecucaoRepositoryPort {
         return repository.count(query, fase, STATUS_FILA, prioridade, entrouEm, id);
     }
 
+    @Override
+    public List<Execucao> listarPorStatuses(List<StatusExecucao> statuses, int limite) {
+        if (statuses == null || statuses.isEmpty()) {
+            return List.of();
+        }
+        return repository.find("from ExecucaoEntity e where e.status in ?1"
+                        + " order by e.entrouEm asc, e.id asc", statuses)
+                .page(0, Math.max(1, limite))
+                .list()
+                .stream()
+                .map(mapper::toDomain)
+                .toList();
+    }
+
     private String montarWhereExecucao(FiltroExecucao filtro, Map<String, Object> params) {
         StringBuilder where = new StringBuilder("1 = 1");
         if (filtro.status() != null) {

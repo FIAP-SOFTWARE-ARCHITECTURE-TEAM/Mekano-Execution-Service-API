@@ -99,6 +99,27 @@ class OsServiceClientTest {
     }
 
     @Test
+    void deveEnviarMecanicoAoIniciarExecucao() {
+        UUID mecanico = UUID.fromString("99999999-9999-9999-9999-999999999999");
+
+        client.iniciarExecucao(OS, mecanico, "Início do reparo");
+
+        ArgumentCaptor<IniciarExecucaoOsRequest> request = ArgumentCaptor.forClass(IniciarExecucaoOsRequest.class);
+        verify(restClient).iniciarExecucao(eq(OS), request.capture());
+        assertThat(request.getValue().mecanicoUuid()).isEqualTo(mecanico);
+        assertThat(request.getValue().observacao()).isEqualTo("Início do reparo");
+    }
+
+    @Test
+    void deveTraduzir422AoIniciarExecucao() {
+        doThrow(erro(422)).when(restClient).iniciarExecucao(eq(OS), org.mockito.ArgumentMatchers.any());
+
+        assertThatThrownBy(() -> client.iniciarExecucao(OS, UUID.randomUUID(), null))
+                .isInstanceOf(AppException.class)
+                .extracting("status").isEqualTo(422);
+    }
+
+    @Test
     void deveFalharQuandoIntegracaoDesabilitada() {
         OsServiceClient desabilitado = new OsServiceClient(restClient, false);
 

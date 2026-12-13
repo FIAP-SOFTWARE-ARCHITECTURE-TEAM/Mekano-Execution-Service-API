@@ -212,4 +212,84 @@ public final class Messages {
     public static String diagnosticoSemDescricao() {
         return "A descrição do diagnóstico é obrigatória";
     }
+
+    /**
+     * Reparo não pode ser iniciado no status atual.
+     *
+     * @param status status atual
+     * @return mensagem formatada
+     */
+    public static String reparoNaoIniciavel(StatusExecucao status) {
+        return "O reparo só pode ser iniciado em AGUARDANDO_REPARO ou EM_REPARO; status atual: %s"
+                .formatted(status);
+    }
+
+    /**
+     * Pausa não permitida no status atual.
+     *
+     * @param status status atual
+     * @return mensagem formatada
+     */
+    public static String pausaNaoPermitida(StatusExecucao status) {
+        return "A pausa só é permitida em EM_DIAGNOSTICO ou EM_REPARO; status atual: %s"
+                .formatted(status);
+    }
+
+    /**
+     * Motivo da pausa obrigatório.
+     *
+     * @return mensagem
+     */
+    public static String motivoPausaObrigatorio() {
+        return "O motivo da pausa é obrigatório";
+    }
+
+    /**
+     * Retomada não permitida no status atual.
+     *
+     * @param status status atual
+     * @return mensagem formatada
+     */
+    public static String retomadaNaoPermitida(StatusExecucao status) {
+        return "A retomada só é permitida em PAUSADA; status atual: %s".formatted(status);
+    }
+
+    /**
+     * Finalização não permitida no status atual.
+     *
+     * @param status status atual
+     * @return mensagem formatada
+     */
+    public static String finalizacaoNaoPermitida(StatusExecucao status) {
+        return "A finalização só é permitida em EM_REPARO; status atual: %s".formatted(status);
+    }
+
+    /**
+     * Reprocessamento não permitido no status atual.
+     *
+     * @param status status atual
+     * @return mensagem formatada
+     */
+    public static String reprocessamentoNaoPermitido(StatusExecucao status) {
+        return "O reprocessamento só é permitido em FALHA_FINALIZACAO; status atual: %s"
+                .formatted(status);
+    }
+
+    /**
+     * Finalização não confirmada pelo OS dentro do timeout.
+     *
+     * @return mensagem
+     */
+    public static String finalizacaoNaoConfirmada() {
+        return "O OS Service não confirmou a finalização dentro do prazo";
+    }
+
+    /**
+     * Fila do outbox ainda não configurada.
+     *
+     * @return mensagem
+     */
+    public static String filaSaidaNaoConfigurada() {
+        return "A fila de saída do OS não está configurada";
+    }
 }

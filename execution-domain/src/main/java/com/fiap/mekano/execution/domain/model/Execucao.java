@@ -294,6 +294,23 @@ public class Execucao {
         if (status.ehTerminal()) {
             return Optional.empty();
         }
+        if (status == StatusExecucao.PAUSADA) {
+            boolean mecanicoNovo = mecanico != null && !mecanico.equals(mecanicoUuid);
+            boolean pausaDeDiagnostico = statusAnteriorPausa != StatusExecucao.EM_REPARO;
+            if (!mecanicoNovo && !pausaDeDiagnostico) {
+                return Optional.empty();
+            }
+            if (mecanico != null) {
+                mecanicoUuid = mecanico;
+            }
+            statusAnteriorPausa = StatusExecucao.EM_REPARO;
+            String payload = mecanico == null
+                    ? null
+                    : "{\"mecanicoUuid\":\"%s\"}".formatted(mecanico);
+            return Optional.of(registrarEvento(TipoEventoExecucao.ESTADO_RECONCILIADO, status, status,
+                    fase, fase, origem, observacao, payload, agora));
+        }
+
         boolean mecanicoNovo = mecanico != null && !mecanico.equals(mecanicoUuid);
         boolean transicao = status != StatusExecucao.EM_REPARO
                 && transicaoPermitida(status, StatusExecucao.EM_REPARO);
@@ -411,6 +428,136 @@ public class Execucao {
         }
         return Optional.of(transicionar(StatusExecucao.AGUARDANDO_REPARO,
                 OrigemEvento.RECONCILIACAO, observacao, null, agora));
+    }
+
+    /**
+     * Valida se o reparo pode ser iniciado no estado atual.
+     *
+     * @throws AppException {@code 422} quando o status não permite início de reparo
+     */
+    public void validarInicioReparo() {
+        if (status != StatusExecucao.AGUARDANDO_REPARO && status != StatusExecucao.EM_REPARO) {
+            throw AppException.transicaoInvalida(Messages.reparoNaoIniciavel(status));
+        }
+    }
+
+    /**
+     * Inicia o reparo ({@code AGUARDANDO_REPARO → EM_REPARO}).
+     *
+     * <p>Quando já está em {@code EM_REPARO}, a operação é idempotente: apenas troca o mecânico
+     * quando informado e diferente do atual.</p>
+     *
+     * @param mecanico   mecânico responsável (obrigatório)
+     * @param observacao observação opcional
+     * @param agora      instante da operação
+     * @return evento de histórico ou vazio quando nada mudou
+     */
+    public Optional<ExecucaoEvento> iniciarReparo(UUID mecanico, String observacao, LocalDateTime agora) {
+        validarInicioReparo();
+        if (mecanico == null) {
+            throw AppException.requisicaoInvalida(Messages.mecanicoObrigatorio());
+        }
+
+        if (status == StatusExecucao.EM_REPARO) {
+            if (mecanico.equals(mecanicoUuid)) {
+                return Optional.empty();
+            }
+            mecanicoUuid = mecanico;
+            String payload = "{\"mecanicoUuid\":\"%s\"}".formatted(mecanico);
+            return Optional.of(registrarEvento(TipoEventoExecucao.MECANICO_ATRIBUIDO, status, status,
+                    fase, fase, OrigemEvento.COMANDO_API, observacao, payload, agora));
+        }
+
+        mecanicoUuid = mecanico;
+        String payload = "{\"mecanicoUuid\":\"%s\"}".formatted(mecanico);
+        return Optional.of(transicionar(StatusExecucao.EM_REPARO, OrigemEvento.COMANDO_API,
+                observacao, payload, agora));
+    }
+
+    /**
+     * Pausa localmente a execução ({@code EM_DIAGNOSTICO}/{@code EM_REPARO → PAUSADA}).
+     *
+     * @param motivo motivo da pausa (obrigatório)
+     * @param agora  instante da operação
+     * @return evento de histórico
+     */
+    public Optional<ExecucaoEvento> pausar(String motivo, LocalDateTime agora) {
+        if (status != StatusExecucao.EM_DIAGNOSTICO && status != StatusExecucao.EM_REPARO) {
+            throw AppException.transicaoInvalida(Messages.pausaNaoPermitida(status));
+        }
+        if (motivo == null || motivo.isBlank()) {
+            throw AppException.requisicaoInvalida(Messages.motivoPausaObrigatorio());
+        }
+        String payload = "{\"motivo\":\"%s\",\"statusAnterior\":\"%s\"}"
+                .formatted(escapar(motivo), status);
+        return Optional.of(transicionar(StatusExecucao.PAUSADA, OrigemEvento.COMANDO_API,
+                motivo, payload, agora));
+    }
+
+    /**
+     * Retoma a execução pausada para o status anterior à pausa.
+     *
+     * @param observacao observação opcional
+     * @param agora      instante da operação
+     * @return evento de histórico
+     */
+    public Optional<ExecucaoEvento> retomar(String observacao, LocalDateTime agora) {
+        if (status != StatusExecucao.PAUSADA) {
+            throw AppException.transicaoInvalida(Messages.retomadaNaoPermitida(status));
+        }
+        if (statusAnteriorPausa == null) {
+            throw AppException.transicaoInvalida(Messages.retomadaNaoPermitida(status));
+        }
+        return Optional.of(transicionar(statusAnteriorPausa, OrigemEvento.COMANDO_API,
+                observacao, null, agora));
+    }
+
+    /**
+     * Solicita a finalização do reparo ({@code EM_REPARO → FINALIZACAO_SOLICITADA}).
+     *
+     * @param observacao observação final opcional
+     * @param agora      instante da solicitação
+     * @return evento de histórico
+     */
+    public Optional<ExecucaoEvento> solicitarFinalizacao(String observacao, LocalDateTime agora) {
+        if (status != StatusExecucao.EM_REPARO) {
+            throw AppException.transicaoInvalida(Messages.finalizacaoNaoPermitida(status));
+        }
+        return Optional.of(transicionar(StatusExecucao.FINALIZACAO_SOLICITADA,
+                OrigemEvento.COMANDO_API, observacao, null, agora));
+    }
+
+    /**
+     * Marca a finalização como falha após o timeout sem confirmação do OS.
+     *
+     * @param motivo motivo da falha
+     * @param agora  instante da falha
+     * @return evento de histórico ou vazio quando o estado já mudou
+     */
+    public Optional<ExecucaoEvento> marcarFalhaFinalizacao(String motivo, LocalDateTime agora) {
+        if (status != StatusExecucao.FINALIZACAO_SOLICITADA) {
+            return Optional.empty();
+        }
+        String observacao = motivo == null || motivo.isBlank()
+                ? Messages.finalizacaoNaoConfirmada()
+                : motivo;
+        return Optional.of(transicionar(StatusExecucao.FALHA_FINALIZACAO,
+                OrigemEvento.SISTEMA, observacao, null, agora));
+    }
+
+    /**
+     * Reprocessa uma finalização que falhou ({@code FALHA_FINALIZACAO → FINALIZACAO_SOLICITADA}).
+     *
+     * @param observacao observação opcional
+     * @param agora      instante do reprocessamento
+     * @return evento de histórico
+     */
+    public Optional<ExecucaoEvento> reprocessarFinalizacao(String observacao, LocalDateTime agora) {
+        if (status != StatusExecucao.FALHA_FINALIZACAO) {
+            throw AppException.transicaoInvalida(Messages.reprocessamentoNaoPermitido(status));
+        }
+        return Optional.of(transicionar(StatusExecucao.FINALIZACAO_SOLICITADA,
+                OrigemEvento.COMANDO_API, observacao, null, agora));
     }
 
     /**
@@ -561,7 +708,9 @@ public class Execucao {
 
     private static TipoEventoExecucao tipoEventoDe(StatusExecucao novo, StatusExecucao anterior) {
         return switch (novo) {
-            case EM_DIAGNOSTICO -> TipoEventoExecucao.DIAGNOSTICO_INICIADO;
+            case EM_DIAGNOSTICO -> anterior == StatusExecucao.PAUSADA
+                    ? TipoEventoExecucao.EXECUCAO_RETOMADA
+                    : TipoEventoExecucao.DIAGNOSTICO_INICIADO;
             case AGUARDANDO_APROVACAO -> TipoEventoExecucao.DIAGNOSTICO_FINALIZADO;
             case EM_REPARO -> anterior == StatusExecucao.PAUSADA
                     ? TipoEventoExecucao.EXECUCAO_RETOMADA
@@ -596,7 +745,7 @@ public class Execucao {
         mapa.put(StatusExecucao.FINALIZACAO_SOLICITADA,
                 EnumSet.of(StatusExecucao.FINALIZADA, StatusExecucao.FALHA_FINALIZACAO));
         mapa.put(StatusExecucao.FALHA_FINALIZACAO,
-                EnumSet.of(StatusExecucao.FINALIZACAO_SOLICITADA));
+                EnumSet.of(StatusExecucao.FINALIZACAO_SOLICITADA, StatusExecucao.FINALIZADA));
         return mapa;
     }
 

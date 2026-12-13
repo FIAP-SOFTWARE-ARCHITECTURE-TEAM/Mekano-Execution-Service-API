@@ -3,8 +3,10 @@ package com.fiap.mekano.execution.rest.mapper;
 import com.fiap.mekano.execution.domain.model.Execucao;
 import com.fiap.mekano.execution.domain.model.ExecucaoEvento;
 import com.fiap.mekano.execution.domain.port.in.query.ItemFila;
+import com.fiap.mekano.execution.domain.port.in.query.ResultadoFinalizacao;
 import com.fiap.mekano.execution.rest.dto.ExecucaoResponse;
 import com.fiap.mekano.execution.rest.dto.FilaItemResponse;
+import com.fiap.mekano.execution.rest.dto.FinalizacaoResponse;
 import com.fiap.mekano.execution.rest.dto.HistoricoItemResponse;
 import com.fiap.mekano.execution.rest.dto.StatusExecucaoResponse;
 import org.mapstruct.Mapper;
@@ -64,4 +66,16 @@ public interface ExecucaoRestMapper {
      */
     @Mapping(target = "atualizadoEm", expression = "java(execucao.atualizadoEm())")
     StatusExecucaoResponse toStatus(Execucao execucao);
+
+    /**
+     * Converte o resultado da finalização assíncrona para a resposta da API.
+     *
+     * @param resultado resultado do comando
+     * @return DTO de finalização
+     */
+    @Mapping(target = "osUuid", source = "execucao.osUuid")
+    @Mapping(target = "execucaoUuid", source = "execucao.uuid")
+    @Mapping(target = "status", source = "execucao.status")
+    @Mapping(target = "finalizacaoSolicitadaEm", source = "execucao.finalizacaoSolicitadaEm")
+    FinalizacaoResponse toFinalizacao(ResultadoFinalizacao resultado);
 }

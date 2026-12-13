@@ -37,4 +37,13 @@ public interface OsClientPort {
      * @param itens         peças e serviços sugeridos
      */
     void finalizarDiagnostico(UUID osUuid, String descricao, List<ItemDiagnostico> itens);
+
+    /**
+     * Solicita ao OS o início da execução ({@code AGUARDANDO_EXECUCAO → EM_EXECUCAO}).
+     *
+     * @param osUuid       identificador da OS
+     * @param mecanicoUuid mecânico responsável
+     * @param observacao   observação opcional
+     */
+    void iniciarExecucao(UUID osUuid, UUID mecanicoUuid, String observacao);
 }
