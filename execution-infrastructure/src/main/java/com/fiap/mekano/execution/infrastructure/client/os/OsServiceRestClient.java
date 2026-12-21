@@ -7,6 +7,8 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
+import com.fiap.mekano.execution.infrastructure.client.auth.ServiceAuthHeadersFactory;
+import org.eclipse.microprofile.rest.client.annotation.RegisterClientHeaders;
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
 
 import java.util.UUID;
@@ -14,10 +16,11 @@ import java.util.UUID;
 /**
  * Cliente REST do OS Service.
  *
- * <p>Os endpoints usados são públicos; em produção o OS exige token de serviço com role
- * {@code mecanico}/{@code admin} — ver TODO de autenticação no plano de tarefas.</p>
+ * <p>Toda chamada leva o token de serviço {@code service:execution} (RN-046) e o
+ * {@code X-Correlation-Id}, acrescentados por {@link ServiceAuthHeadersFactory}.</p>
  */
 @RegisterRestClient(configKey = "os-service")
+@RegisterClientHeaders(ServiceAuthHeadersFactory.class)
 @Path("/api/v1/os")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)

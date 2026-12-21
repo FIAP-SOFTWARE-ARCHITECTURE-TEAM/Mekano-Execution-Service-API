@@ -17,7 +17,7 @@
 | [`03-modelo-de-dados.md`](03-modelo-de-dados.md) | Tabelas, enums, índices, migrations e histórico |
 | [`04-contratos-api.md`](04-contratos-api.md) | Endpoints, DTOs, exemplos, erros e semântica da fila |
 | [`05-testes-e-postman.md`](05-testes-e-postman.md) | Estratégia de testes, matriz de cenários e Postman/Newman |
-| [`06-operacao-local.md`](06-operacao-local.md) | Docker Compose, LocalStack, DBeaver, variáveis e troubleshooting |
+| [`06-operacao-local.md`](06-operacao-local.md) | Docker Compose, LocalStack (DynamoDB), variáveis e troubleshooting |
 | [`07-decisoes-e-riscos.md`](07-decisoes-e-riscos.md) | ADRs, decisões consolidadas, riscos e mitigações |
 | [`08-conflitos-e-ajustes.md`](08-conflitos-e-ajustes.md) | Conflitos entre serviços e ajustes necessários no OS/Billing |
 | [`events/README.md`](events/README.md) | Topologia SNS/SQS, envelopes, idempotência e grupos FIFO |

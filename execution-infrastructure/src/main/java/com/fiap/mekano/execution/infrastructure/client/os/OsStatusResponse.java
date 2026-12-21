@@ -5,8 +5,8 @@ import java.util.UUID;
 /**
  * Resposta de {@code GET /api/v1/os/{id}/status}.
  *
- * @param id     identificador da OS
+ * @param uuid   identificador da OS
  * @param status status atual no OS
  */
-public record OsStatusResponse(UUID id, String status) {
+public record OsStatusResponse(UUID uuid, String status) {
 }

@@ -4,13 +4,12 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 /**
- * Evento de saída gravado na tabela {@code outbox_events}.
+ * Evento de saída gravado na tabela DynamoDB {@code outbox_events}.
  *
  * <p>O registro é criado na mesma transação da mudança de estado e publicado de forma
  * assíncrona pelo relay. O {@code eventId} é a chave de idempotência e também o
  * {@code MessageDeduplicationId} no SQS FIFO.</p>
  *
- * @param id          chave primária
  * @param eventId     identidade do evento
  * @param aggregateId agregado de origem (o {@code osUuid})
  * @param eventType   tipo do evento (ex.: {@code ExecucaoFinalizada})
@@ -21,8 +20,7 @@ import java.util.UUID;
  * @param createdAt   instante de criação
  * @param publishedAt instante da publicação
  */
-public record OutboxEvent(Long id,
-                          UUID eventId,
+public record OutboxEvent(UUID eventId,
                           UUID aggregateId,
                           String eventType,
                           String payload,
@@ -47,7 +45,7 @@ public record OutboxEvent(Long id,
                                        String eventType,
                                        String payload,
                                        LocalDateTime createdAt) {
-        return new OutboxEvent(null, eventId, aggregateId, eventType, payload,
+        return new OutboxEvent(eventId, aggregateId, eventType, payload,
                 StatusOutboxEvent.PENDING, 0, null, createdAt, null);
     }
 }

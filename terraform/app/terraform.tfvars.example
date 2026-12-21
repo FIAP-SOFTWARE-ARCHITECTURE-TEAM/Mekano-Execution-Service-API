@@ -1,0 +1,15 @@
+# Copie para terraform.tfvars (gitignored) apenas se precisar sobrescrever os defaults.
+aws_region  = "us-east-1"
+environment = "prod"
+
+eks_cluster_name         = "mekano-eks"
+k8s_namespace            = "mekano"
+k8s_service_account_name = "mekano-execution-service"
+
+dynamodb_table_prefix = ""
+
+sqs_inbound_queue_name    = "execution-os-events"
+sqs_max_receive_count     = 5
+os_events_sns_topic_name  = "os-events"
+os_inbound_sqs_queue_name = "os-inbound"
+sns_filter_event_types    = ["OrdemDeServicoCriada", "OsTransitioned", "OSExecucaoIniciada", "OSFinalizada", "OSCancelada"]

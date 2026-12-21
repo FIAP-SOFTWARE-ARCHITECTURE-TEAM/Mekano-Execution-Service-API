@@ -4,6 +4,7 @@ import com.fiap.mekano.execution.domain.exception.AppException;
 import com.fiap.mekano.execution.domain.valueobject.ItemDiagnostico;
 import com.fiap.mekano.execution.domain.valueobject.StatusOs;
 import com.fiap.mekano.execution.domain.valueobject.TipoItemDiagnostico;
+import com.fiap.mekano.execution.infrastructure.client.auth.ServiceTokenProvider;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,11 +34,14 @@ class OsServiceClientTest {
     @Mock
     private OsServiceRestClient restClient;
 
+    @Mock
+    private ServiceTokenProvider tokenProvider;
+
     private OsServiceClient client;
 
     @BeforeEach
     void setUp() {
-        client = new OsServiceClient(restClient, true);
+        client = new OsServiceClient(restClient, tokenProvider, true);
     }
 
     @Test
@@ -51,6 +55,29 @@ class OsServiceClientTest {
     }
 
     @Test
+    void deveInvalidarTokenETentarUmaVezAoReceber401() {
+        when(restClient.consultarStatus(OS)).thenThrow(erro(401))
+                .thenReturn(new OsStatusResponse(OS, "EM_DIAGNOSTICO"));
+
+        StatusOs status = client.consultarStatus(OS);
+
+        assertThat(status.estaEm("EM_DIAGNOSTICO")).isTrue();
+        verify(tokenProvider).invalidar();
+        verify(restClient, org.mockito.Mockito.times(2)).consultarStatus(OS);
+    }
+
+    @Test
+    void deveTraduzirQuando401PersistirAposNovaTentativa() {
+        doThrow(erro(401)).when(restClient).iniciarDiagnostico(OS);
+
+        assertThatThrownBy(() -> client.iniciarDiagnostico(OS))
+                .isInstanceOf(AppException.class)
+                .extracting("status").isEqualTo(503);
+        verify(tokenProvider).invalidar();
+        verify(restClient, org.mockito.Mockito.times(2)).iniciarDiagnostico(OS);
+    }
+
+    @Test
     void deveTraduzir404() {
         when(restClient.consultarStatus(OS)).thenThrow(erro(404));
 
@@ -60,12 +87,12 @@ class OsServiceClientTest {
     }
 
     @Test
-    void deveTraduzir422() {
+    void deveTraduzir409E422LegadoParaConflito() {
         doThrow(erro(422)).when(restClient).iniciarDiagnostico(OS);
 
         assertThatThrownBy(() -> client.iniciarDiagnostico(OS))
                 .isInstanceOf(AppException.class)
-                .extracting("status").isEqualTo(422);
+                .extracting("status").isEqualTo(409);
     }
 
     @Test
@@ -111,17 +138,17 @@ class OsServiceClientTest {
     }
 
     @Test
-    void deveTraduzir422AoIniciarExecucao() {
-        doThrow(erro(422)).when(restClient).iniciarExecucao(eq(OS), org.mockito.ArgumentMatchers.any());
+    void deveTraduzir409AoIniciarExecucao() {
+        doThrow(erro(409)).when(restClient).iniciarExecucao(eq(OS), org.mockito.ArgumentMatchers.any());
 
         assertThatThrownBy(() -> client.iniciarExecucao(OS, UUID.randomUUID(), null))
                 .isInstanceOf(AppException.class)
-                .extracting("status").isEqualTo(422);
+                .extracting("status").isEqualTo(409);
     }
 
     @Test
     void deveFalharQuandoIntegracaoDesabilitada() {
-        OsServiceClient desabilitado = new OsServiceClient(restClient, false);
+        OsServiceClient desabilitado = new OsServiceClient(restClient, tokenProvider, false);
 
         assertThatThrownBy(() -> desabilitado.iniciarDiagnostico(OS))
                 .isInstanceOf(AppException.class)

@@ -39,16 +39,16 @@ Pacote base: `com.fiap.mekano.execution.{domain|application|infrastructure|rest}
 | ID | PK `Long` + `UUID uuid` único (exposto na API) |
 | VOs | Imutáveis, validam no construtor |
 | Ports | Interfaces puras em `domain/port/in` e `domain/port/out` |
-| Services | `@ApplicationScoped`, injeção por construtor, `@Transactional` nas escritas |
-| Resources | `@RequestScoped`, `@RolesAllowed` (comentado nesta fase), nunca `@Transactional` |
+| Services | `@ApplicationScoped`, injeção por construtor; cada comando termina em uma única `TransactWriteItems` (`PersistenciaTransacionalPort`) |
+| Resources | `@RequestScoped`, `@RolesAllowed` conforme SECURITY.md §2.2 (`deny-unannotated-endpoints`), nunca lógica de transação |
 | DTOs | Input = classe com Bean Validation; Output = `record` |
 | Erros | `AppException(status)` + `ApiExceptionMapper` → `application/problem+json` |
 | Mappers | MapStruct `componentModel = "cdi"` |
-| Auditoria | `createdBy`/`updatedBy` via `BaseEntity` + `AuditoriaListener` |
+| Auditoria | histórico imutável em `execucao_eventos` (RN-006) |
 | Resiliência | `@Retry`/`@Timeout`/`@CircuitBreaker` nos clients REST |
 | Config | `application.properties` com `${VAR:default}` |
-| Migrations | Flyway em `execution-infrastructure/src/main/resources/db/migration` |
-| Testes | JUnit 5 + Mockito + AssertJ; `@QuarkusTest` + REST Assured; H2 `MODE=PostgreSQL` |
+| Tabelas | DynamoDB (ADR-009): em AWS provisionadas por Terraform; no dev/teste criadas por `DynamoTabelasInicializador` (sem Flyway) |
+| Testes | JUnit 5 + Mockito + AssertJ; `@QuarkusTest` + REST Assured; DynamoDB Local embutido |
 | Idioma | Javadoc e mensagens de domínio em PT-BR |
 
 ## Regras específicas

@@ -26,22 +26,27 @@ import com.fiap.mekano.execution.domain.port.in.query.ResultadoAdmissao;
 import com.fiap.mekano.execution.domain.port.in.query.ResultadoFinalizacao;
 import com.fiap.mekano.execution.domain.port.out.ExecucaoEventoRepositoryPort;
 import com.fiap.mekano.execution.domain.port.out.ExecucaoRepositoryPort;
+import com.fiap.mekano.execution.domain.port.out.MudancaExecucao;
 import com.fiap.mekano.execution.domain.port.out.OsClientPort;
 import com.fiap.mekano.execution.domain.port.out.OutboxEventPort;
+import com.fiap.mekano.execution.domain.port.out.PersistenciaTransacionalPort;
 import com.fiap.mekano.execution.domain.port.out.RelogioPort;
 import com.fiap.mekano.execution.domain.valueobject.PrioridadeExecucao;
 import com.fiap.mekano.execution.domain.valueobject.StatusOs;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import jakarta.transaction.Transactional;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
  * Casos de uso de execução.
+ *
+ * <p>Cada comando termina em uma única gravação atômica ({@link PersistenciaTransacionalPort}):
+ * execução com bloqueio otimista, histórico e, na finalização, o outbox (RN-051, RN-007).</p>
  */
 @ApplicationScoped
 public class ExecucaoService implements ExecucaoUseCase {
@@ -51,6 +56,7 @@ public class ExecucaoService implements ExecucaoUseCase {
 
     private final ExecucaoRepositoryPort execucaoRepository;
     private final ExecucaoEventoRepositoryPort eventoRepository;
+    private final PersistenciaTransacionalPort persistencia;
     private final RelogioPort relogio;
     private final OsClientPort osClientPort;
     private final OutboxEventPort outboxEventPort;
@@ -59,23 +65,26 @@ public class ExecucaoService implements ExecucaoUseCase {
     /**
      * Cria o serviço.
      *
-     * @param execucaoRepository repositório de execuções
-     * @param eventoRepository   repositório de histórico
+     * @param execucaoRepository repositório de leitura de execuções
+     * @param eventoRepository   repositório de leitura do histórico
+     * @param persistencia       gravação atômica (DynamoDB)
      * @param relogio            relógio de domínio
      * @param osClientPort       porta de integração com o OS Service
      * @param outboxEventPort    porta do outbox de eventos de saída
-     * @param permitirSimulacao  flag de simulação de aprovação (dev/test)
+     * @param permitirSimulacao  guarda de ambiente da simulação de aprovação (RN-015): só dev/teste
      */
     @Inject
     public ExecucaoService(ExecucaoRepositoryPort execucaoRepository,
                            ExecucaoEventoRepositoryPort eventoRepository,
+                           PersistenciaTransacionalPort persistencia,
                            RelogioPort relogio,
                            OsClientPort osClientPort,
                            OutboxEventPort outboxEventPort,
                            @ConfigProperty(name = "mekano.execution.permitir-simulacao",
-                                   defaultValue = "true") boolean permitirSimulacao) {
+                                   defaultValue = "false") boolean permitirSimulacao) {
         this.execucaoRepository = execucaoRepository;
         this.eventoRepository = eventoRepository;
+        this.persistencia = persistencia;
         this.relogio = relogio;
         this.osClientPort = osClientPort;
         this.outboxEventPort = outboxEventPort;
@@ -83,7 +92,6 @@ public class ExecucaoService implements ExecucaoUseCase {
     }
 
     @Override
-    @Transactional
     public ResultadoAdmissao admitir(AdmitirExecucaoCommand comando) {
         if (comando == null) {
             throw AppException.requisicaoInvalida(Messages.campoObrigatorio("comando"));
@@ -107,41 +115,36 @@ public class ExecucaoService implements ExecucaoUseCase {
         Execucao execucao = Execucao.criar(comando.osUuid(), comando.clienteUuid(), comando.veiculoUuid(),
                 comando.descricaoProblema(), prioridade, agora);
 
-        Execucao salva = execucaoRepository.salvar(execucao);
-        eventoRepository.salvar(salva.eventoAdmissao(OrigemEvento.COMANDO_API, comando.observacao(), agora));
-        return new ResultadoAdmissao(salva, true);
+        persistir(execucao, Optional.of(execucao.eventoAdmissao(OrigemEvento.COMANDO_API,
+                comando.observacao(), agora)), agora);
+        return new ResultadoAdmissao(execucao, true);
     }
 
     @Override
-    @Transactional
     public Execucao alterarPrioridade(AlterarPrioridadeCommand comando) {
         if (comando == null) {
             throw AppException.requisicaoInvalida(Messages.campoObrigatorio("comando"));
         }
         Execucao execucao = consultar(comando.osUuid());
+        LocalDateTime agora = relogio.agora();
         Optional<ExecucaoEvento> evento = execucao.alterarPrioridade(
-                PrioridadeExecucao.de(comando.prioridade()), comando.observacao(), relogio.agora());
-        Execucao salva = execucaoRepository.salvar(execucao);
-        evento.ifPresent(eventoRepository::salvar);
-        return salva;
+                PrioridadeExecucao.de(comando.prioridade()), comando.observacao(), agora);
+        return evento.isPresent() ? persistir(execucao, evento, agora) : execucao;
     }
 
     @Override
-    @Transactional
     public Execucao atribuirMecanico(AtribuirMecanicoCommand comando) {
         if (comando == null) {
             throw AppException.requisicaoInvalida(Messages.campoObrigatorio("comando"));
         }
         Execucao execucao = consultar(comando.osUuid());
+        LocalDateTime agora = relogio.agora();
         Optional<ExecucaoEvento> evento = execucao.atribuirMecanico(
-                comando.mecanicoUuid(), comando.observacao(), relogio.agora());
-        Execucao salva = execucaoRepository.salvar(execucao);
-        evento.ifPresent(eventoRepository::salvar);
-        return salva;
+                comando.mecanicoUuid(), comando.observacao(), agora);
+        return evento.isPresent() ? persistir(execucao, evento, agora) : execucao;
     }
 
     @Override
-    @Transactional
     public Execucao iniciarDiagnostico(IniciarDiagnosticoCommand comando) {
         if (comando == null || comando.osUuid() == null) {
             throw AppException.requisicaoInvalida(Messages.campoObrigatorio("osUuid"));
@@ -153,15 +156,13 @@ public class ExecucaoService implements ExecucaoUseCase {
             solicitarInicioDiagnosticoAoOs(comando.osUuid());
         }
 
+        LocalDateTime agora = relogio.agora();
         Optional<ExecucaoEvento> evento = execucao.iniciarDiagnostico(
-                comando.mecanicoUuid(), comando.observacao(), relogio.agora());
-        Execucao salva = execucaoRepository.salvar(execucao);
-        evento.ifPresent(eventoRepository::salvar);
-        return salva;
+                comando.mecanicoUuid(), comando.observacao(), agora);
+        return evento.isPresent() ? persistir(execucao, evento, agora) : execucao;
     }
 
     @Override
-    @Transactional
     public Execucao finalizarDiagnostico(FinalizarDiagnosticoCommand comando) {
         if (comando == null || comando.osUuid() == null) {
             throw AppException.requisicaoInvalida(Messages.campoObrigatorio("osUuid"));
@@ -174,15 +175,13 @@ public class ExecucaoService implements ExecucaoUseCase {
 
         solicitarFinalizacaoDiagnosticoAoOs(comando);
 
+        LocalDateTime agora = relogio.agora();
         Optional<ExecucaoEvento> evento = execucao.finalizarDiagnostico(
-                comando.descricao(), comando.itens(), comando.observacao(), relogio.agora());
-        Execucao salva = execucaoRepository.salvar(execucao);
-        evento.ifPresent(eventoRepository::salvar);
-        return salva;
+                comando.descricao(), comando.itens(), comando.observacao(), agora);
+        return evento.isPresent() ? persistir(execucao, evento, agora) : execucao;
     }
 
     @Override
-    @Transactional
     public Execucao simularAprovacao(SimularAprovacaoCommand comando) {
         if (comando == null || comando.osUuid() == null) {
             throw AppException.requisicaoInvalida(Messages.campoObrigatorio("osUuid"));
@@ -191,15 +190,12 @@ public class ExecucaoService implements ExecucaoUseCase {
             throw AppException.proibido(Messages.simulacaoDesabilitada());
         }
         Execucao execucao = consultar(comando.osUuid());
-        Optional<ExecucaoEvento> evento = execucao.simularAprovacao(
-                comando.observacao(), relogio.agora());
-        Execucao salva = execucaoRepository.salvar(execucao);
-        evento.ifPresent(eventoRepository::salvar);
-        return salva;
+        LocalDateTime agora = relogio.agora();
+        Optional<ExecucaoEvento> evento = execucao.simularAprovacao(comando.observacao(), agora);
+        return persistir(execucao, evento, agora);
     }
 
     @Override
-    @Transactional
     public Execucao iniciarReparo(IniciarReparoCommand comando) {
         if (comando == null || comando.osUuid() == null) {
             throw AppException.requisicaoInvalida(Messages.campoObrigatorio("osUuid"));
@@ -217,30 +213,26 @@ public class ExecucaoService implements ExecucaoUseCase {
         LocalDateTime agora = relogio.agora();
         Optional<ExecucaoEvento> evento = execucao.iniciarReparo(
                 comando.mecanicoUuid(), comando.observacao(), agora);
-        Execucao salva = execucaoRepository.salvar(execucao);
-        evento.ifPresent(eventoRepository::salvar);
-        return salva;
+        return evento.isPresent() ? persistir(execucao, evento, agora) : execucao;
     }
 
+    /**
+     * Pausa interna da execução (RN-057): não publica evento para a OS; o tempo pausado continua
+     * contado no tempo médio. Fora de {@code EM_DIAGNOSTICO} e {@code EM_REPARO} responde 409
+     * (ERR-066), inclusive quando já está pausada.
+     */
     @Override
-    @Transactional
     public Execucao pausar(PausarExecucaoCommand comando) {
         if (comando == null || comando.osUuid() == null) {
             throw AppException.requisicaoInvalida(Messages.campoObrigatorio("osUuid"));
         }
         Execucao execucao = consultar(comando.osUuid());
-        if (execucao.getStatus() == StatusExecucao.PAUSADA) {
-            return execucao;
-        }
         LocalDateTime agora = relogio.agora();
         Optional<ExecucaoEvento> evento = execucao.pausar(comando.motivo(), agora);
-        Execucao salva = execucaoRepository.salvar(execucao);
-        evento.ifPresent(eventoRepository::salvar);
-        return salva;
+        return persistir(execucao, evento, agora);
     }
 
     @Override
-    @Transactional
     public Execucao retomar(RetomarExecucaoCommand comando) {
         if (comando == null || comando.osUuid() == null) {
             throw AppException.requisicaoInvalida(Messages.campoObrigatorio("osUuid"));
@@ -248,13 +240,14 @@ public class ExecucaoService implements ExecucaoUseCase {
         Execucao execucao = consultar(comando.osUuid());
         LocalDateTime agora = relogio.agora();
         Optional<ExecucaoEvento> evento = execucao.retomar(comando.observacao(), agora);
-        Execucao salva = execucaoRepository.salvar(execucao);
-        evento.ifPresent(eventoRepository::salvar);
-        return salva;
+        return persistir(execucao, evento, agora);
     }
 
+    /**
+     * Finaliza a execução: leva a {@code FINALIZACAO_SOLICITADA} e grava o
+     * {@code ExecucaoFinalizada} v1.0 no outbox na mesma transação (RN-007).
+     */
     @Override
-    @Transactional
     public ResultadoFinalizacao finalizar(FinalizarExecucaoCommand comando) {
         if (comando == null || comando.osUuid() == null) {
             throw AppException.requisicaoInvalida(Messages.campoObrigatorio("osUuid"));
@@ -262,18 +255,21 @@ public class ExecucaoService implements ExecucaoUseCase {
         Execucao execucao = consultar(comando.osUuid());
         LocalDateTime agora = relogio.agora();
 
-        Optional<ExecucaoEvento> evento = execucao.solicitarFinalizacao(
-                comando.observacao(), agora);
-        Execucao salva = execucaoRepository.salvar(execucao);
-        evento.ifPresent(eventoRepository::salvar);
-
+        Optional<ExecucaoEvento> evento = execucao.solicitarFinalizacao(comando.observacao(), agora);
         UUID eventId = UUID.randomUUID();
-        gravarNoOutbox(salva, eventId, comando.observacao(), agora);
-        return new ResultadoFinalizacao(salva, eventId, MENSAGEM_FINALIZACAO_SOLICITADA);
+        execucao.registrarFinalizacaoEventId(eventId);
+        OutboxEvent saida = novoEventoDeFinalizacao(execucao, eventId, comando.observacao(), agora);
+
+        persistencia.gravar(MudancaExecucao.comando(execucao, evento.stream().toList(),
+                List.of(saida), agora));
+        return new ResultadoFinalizacao(execucao, eventId, MENSAGEM_FINALIZACAO_SOLICITADA);
     }
 
+    /**
+     * Reenvia a finalização a partir de {@code FALHA_FINALIZACAO} ou
+     * {@code FINALIZACAO_SOLICITADA}, preservando o mesmo {@code eventId} (RN-008).
+     */
     @Override
-    @Transactional
     public ResultadoFinalizacao reprocessarFinalizacao(ReprocessarFinalizacaoCommand comando) {
         if (comando == null || comando.osUuid() == null) {
             throw AppException.requisicaoInvalida(Messages.campoObrigatorio("osUuid"));
@@ -281,33 +277,39 @@ public class ExecucaoService implements ExecucaoUseCase {
         Execucao execucao = consultar(comando.osUuid());
         LocalDateTime agora = relogio.agora();
 
-        Optional<ExecucaoEvento> evento = execucao.reprocessarFinalizacao(
-                comando.observacao(), agora);
-        Execucao salva = execucaoRepository.salvar(execucao);
-        evento.ifPresent(eventoRepository::salvar);
+        Optional<ExecucaoEvento> evento = execucao.reprocessarFinalizacao(comando.observacao(), agora);
+        UUID eventId = execucao.getFinalizacaoEventId();
+        boolean existeNoOutbox = eventId != null && outboxEventPort.buscarPorEventId(eventId).isPresent();
 
-        Optional<OutboxEvent> anterior = outboxEventPort.buscarUltimoPorAggregateETipo(
-                salva.getOsUuid(), ExecucaoFinalizadaPayload.EVENT_TYPE);
-        UUID eventId;
-        if (anterior.isPresent()) {
-            eventId = anterior.get().eventId();
-            outboxEventPort.reenfileirar(eventId, agora);
+        if (existeNoOutbox) {
+            // execução, histórico e reenfileiramento do outbox na mesma TransactWriteItems (RN-051)
+            persistencia.gravar(MudancaExecucao.comReenfileiramento(
+                    evento.isPresent() ? execucao : null, evento.stream().toList(), eventId, agora));
         } else {
-            eventId = UUID.randomUUID();
-            gravarNoOutbox(salva, eventId, comando.observacao(), agora);
+            UUID efetivo = eventId == null ? UUID.randomUUID() : eventId;
+            execucao.registrarFinalizacaoEventId(efetivo);
+            OutboxEvent saida = novoEventoDeFinalizacao(execucao, efetivo, comando.observacao(), agora);
+            persistencia.gravar(MudancaExecucao.comando(execucao, evento.stream().toList(),
+                    List.of(saida), agora));
+            eventId = efetivo;
         }
-        return new ResultadoFinalizacao(salva, eventId, MENSAGEM_FINALIZACAO_SOLICITADA);
+        return new ResultadoFinalizacao(execucao, eventId, MENSAGEM_FINALIZACAO_SOLICITADA);
     }
 
-    private void gravarNoOutbox(Execucao execucao,
-                                UUID eventId,
-                                String observacao,
-                                LocalDateTime agora) {
+    private OutboxEvent novoEventoDeFinalizacao(Execucao execucao,
+                                                UUID eventId,
+                                                String observacao,
+                                                LocalDateTime agora) {
         String payload = ExecucaoFinalizadaPayload
                 .de(execucao, eventId, observacao, agora)
                 .toJson();
-        outboxEventPort.salvar(OutboxEvent.pendente(eventId, execucao.getOsUuid(),
-                ExecucaoFinalizadaPayload.EVENT_TYPE, payload, agora));
+        return OutboxEvent.pendente(eventId, execucao.getOsUuid(),
+                ExecucaoFinalizadaPayload.EVENT_TYPE, payload, agora);
+    }
+
+    private Execucao persistir(Execucao execucao, Optional<ExecucaoEvento> evento, LocalDateTime agora) {
+        persistencia.gravar(MudancaExecucao.comando(execucao, evento.stream().toList(), List.of(), agora));
+        return execucao;
     }
 
     private void solicitarInicioReparoAoOs(IniciarReparoCommand comando) {
@@ -315,7 +317,7 @@ public class ExecucaoService implements ExecucaoUseCase {
             osClientPort.iniciarExecucao(comando.osUuid(), comando.mecanicoUuid(),
                     comando.observacao());
         } catch (AppException ex) {
-            if (ex.getStatus() != 422) {
+            if (ex.getStatus() != 409) {
                 throw ex;
             }
             StatusOs status = osClientPort.consultarStatus(comando.osUuid());
@@ -330,7 +332,7 @@ public class ExecucaoService implements ExecucaoUseCase {
         try {
             osClientPort.iniciarDiagnostico(osUuid);
         } catch (AppException ex) {
-            if (ex.getStatus() != 422) {
+            if (ex.getStatus() != 409) {
                 throw ex;
             }
             StatusOs status = osClientPort.consultarStatus(osUuid);
@@ -344,7 +346,7 @@ public class ExecucaoService implements ExecucaoUseCase {
         try {
             osClientPort.finalizarDiagnostico(comando.osUuid(), comando.descricao(), comando.itens());
         } catch (AppException ex) {
-            if (ex.getStatus() != 422) {
+            if (ex.getStatus() != 409) {
                 throw ex;
             }
             StatusOs status = osClientPort.consultarStatus(comando.osUuid());

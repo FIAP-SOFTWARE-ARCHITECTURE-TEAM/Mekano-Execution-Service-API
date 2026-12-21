@@ -4,7 +4,6 @@ import com.fiap.mekano.execution.domain.model.OutboxEvent;
 import com.fiap.mekano.execution.domain.port.in.OutboxRelayUseCase;
 import com.fiap.mekano.execution.domain.port.out.OutboxEventPort;
 import com.fiap.mekano.execution.domain.port.out.OutboxPublisherPort;
-import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
@@ -20,7 +19,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
- * Testes de integração do relay do outbox contra o H2 em modo PostgreSQL.
+ * Testes de integração do relay do outbox contra o DynamoDB Local.
  */
 @QuarkusTest
 class OutboxRelayIntegrationTest extends IntegracaoTestBase {
@@ -76,26 +75,19 @@ class OutboxRelayIntegrationTest extends IntegracaoTestBase {
     }
 
     private void semearEvento(UUID eventId) {
-        QuarkusTransaction.requiringNew().run(() -> outboxEventPort.salvar(
-                OutboxEvent.pendente(eventId, UUID.randomUUID(), "ExecucaoFinalizada",
-                        "{\"eventId\":\"" + eventId + "\"}", AGORA)));
+        semearOutbox(OutboxEvent.pendente(eventId, UUID.randomUUID(), "ExecucaoFinalizada",
+                        "{\"eventId\":\"" + eventId + "\"}", AGORA));
     }
 
-    @SuppressWarnings("unchecked")
     private java.util.List<String> statusDosEventos() {
-        return QuarkusTransaction.requiringNew().call(() -> (java.util.List<String>) entityManager
-                .createNativeQuery("select status from outbox_events")
-                .getResultList());
+        return itens("outbox_events").stream().map(i -> i.get("STATUS").s()).toList();
     }
 
     private int tentativas() {
-        return QuarkusTransaction.requiringNew().call(() -> ((Number) entityManager
-                .createNativeQuery("select attempts from outbox_events").getSingleResult()).intValue());
+        return Integer.parseInt(itens("outbox_events").get(0).get("ATTEMPTS").n());
     }
 
     private long publicadosAtPreenchidos() {
-        return QuarkusTransaction.requiringNew().call(() -> ((Number) entityManager
-                .createNativeQuery("select count(*) from outbox_events where published_at is not null")
-                .getSingleResult()).longValue());
+        return itens("outbox_events").stream().filter(i -> i.containsKey("PUBLISHED_AT")).count();
     }
 }

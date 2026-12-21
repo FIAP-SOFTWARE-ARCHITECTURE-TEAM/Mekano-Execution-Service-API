@@ -2,12 +2,12 @@ package com.fiap.mekano.execution.application.service;
 
 import com.fiap.mekano.execution.domain.model.OutboxEvent;
 import com.fiap.mekano.execution.domain.port.in.OutboxRelayUseCase;
+import com.fiap.mekano.execution.domain.port.out.MetricasFalhaPort;
 import com.fiap.mekano.execution.domain.port.out.OutboxEventPort;
 import com.fiap.mekano.execution.domain.port.out.OutboxPublisherPort;
 import com.fiap.mekano.execution.domain.port.out.RelogioPort;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import jakarta.transaction.Transactional;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
@@ -29,6 +29,7 @@ public class OutboxRelayService implements OutboxRelayUseCase {
     private final OutboxEventPort outboxEventPort;
     private final OutboxPublisherPort outboxPublisherPort;
     private final RelogioPort relogio;
+    private final MetricasFalhaPort metricasFalha;
     private final int batchSize;
     private final int maxTentativas;
 
@@ -38,6 +39,7 @@ public class OutboxRelayService implements OutboxRelayUseCase {
      * @param outboxEventPort      porta de persistência do outbox
      * @param outboxPublisherPort  porta de publicação no broker
      * @param relogio              relógio de domínio
+     * @param metricasFalha        métrica e log de falha definitiva (RN-048)
      * @param batchSize            quantidade máxima de eventos por ciclo
      * @param maxTentativas        tentativas antes de marcar {@code FAILED}
      */
@@ -45,6 +47,7 @@ public class OutboxRelayService implements OutboxRelayUseCase {
     public OutboxRelayService(OutboxEventPort outboxEventPort,
                               OutboxPublisherPort outboxPublisherPort,
                               RelogioPort relogio,
+                              MetricasFalhaPort metricasFalha,
                               @ConfigProperty(name = "mekano.events.outbox-batch-size",
                                       defaultValue = "20") int batchSize,
                               @ConfigProperty(name = "mekano.events.outbox-max-attempts",
@@ -52,12 +55,12 @@ public class OutboxRelayService implements OutboxRelayUseCase {
         this.outboxEventPort = outboxEventPort;
         this.outboxPublisherPort = outboxPublisherPort;
         this.relogio = relogio;
+        this.metricasFalha = metricasFalha;
         this.batchSize = Math.max(1, batchSize);
         this.maxTentativas = Math.max(1, maxTentativas);
     }
 
     @Override
-    @Transactional
     public int publicarPendentes() {
         List<OutboxEvent> pendentes = outboxEventPort.buscarPendentes(batchSize);
         int publicados = 0;
@@ -70,7 +73,13 @@ public class OutboxRelayService implements OutboxRelayUseCase {
                 LocalDateTime agora = relogio.agora();
                 LOG.warnf(ex, "Falha ao publicar evento %s do outbox (tentativa %d)",
                         evento.eventId(), evento.attempts() + 1);
-                outboxEventPort.registrarFalha(evento.eventId(), mensagem(ex), maxTentativas, agora);
+                String motivo = mensagem(ex);
+                boolean definitiva = outboxEventPort.registrarFalha(evento.eventId(), motivo,
+                        maxTentativas, agora);
+                if (definitiva) {
+                    metricasFalha.registrarFalhaDefinitiva(MetricasFalhaPort.ORIGEM_OUTBOX,
+                            evento.aggregateId(), evento.eventType(), motivo);
+                }
             }
         }
         return publicados;

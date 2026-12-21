@@ -16,7 +16,7 @@ execution-rest
 |---|---|---|
 | `execution-domain` | Modelos, VOs, enums, eventos, ports e exceções — sem framework | — |
 | `execution-application` | Casos de uso / serviços transacionais | `domain` |
-| `execution-infrastructure` | JPA/Panache, repositórios, mappers, Flyway, consumer SQS, outbox, REST client do OS | `domain` |
+| `execution-infrastructure` | DynamoDB (repositórios e transação atômica), consumer SQS, outbox, REST client do OS | `domain` |
 | `execution-rest` | Resources JAX-RS, DTOs, tratamento de erros e runtime Quarkus | `domain`, `application`, `infrastructure` |
 
 ## 2. Pacotes
@@ -51,9 +51,8 @@ com.fiap.mekano.execution
 |---|---|
 | Porta HTTP | `8084` |
 | Prefixo REST | `/api/v1` |
-| Banco | `mekano_execution` |
-| Porta PostgreSQL local | `5436` |
-| Schema | Flyway (`hibernate-orm.schema-management.strategy=none`) |
+| Banco | DynamoDB (ADR-009) |
+| Schema | Tabelas criadas por `DynamoEsquema` em dev/teste; Terraform na AWS (RN-050) |
 | Health | `/q/health` |
 | OpenAPI | `/q/openapi` |
 | Swagger UI | `/q/swagger-ui` |
@@ -226,5 +225,4 @@ Detalhes em [`events/README.md`](events/README.md).
 - **Sem acoplamento a banco de outro serviço:** apenas UUIDs de referência.
 - **Migrations finais por etapa:** sem migrations de correção na fase acadêmica.
 - **Configuração por variáveis de ambiente** com defaults locais em `application.properties`.
-- **Testes isolados:** H2 em memória (`MODE=PostgreSQL`) para repositórios e migrations;
-  PostgreSQL real via Compose para smoke tests.
+- **Testes isolados:** DynamoDB Local em processo (sem Docker) para adapters e integração REST.

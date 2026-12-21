@@ -56,7 +56,7 @@ jobs:
 
       - name: Show application logs on failure
         if: failure()
-        run: docker compose logs execution-api execution-db localstack
+        run: docker compose logs execution-api localstack
 
       - name: Stop application stack
         if: always()

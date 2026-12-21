@@ -17,7 +17,6 @@ import java.util.UUID;
 @Builder(access = AccessLevel.PRIVATE)
 public class ExecucaoEvento {
 
-    private Long id;
     private UUID uuid;
     private UUID execucaoUuid;
     private UUID osUuid;
@@ -77,7 +76,6 @@ public class ExecucaoEvento {
     /**
      * Reconstitui um evento já persistido.
      *
-     * @param id             chave primária
      * @param uuid           UUID público
      * @param execucaoUuid   identificador da execução
      * @param osUuid         identificador da OS
@@ -92,8 +90,7 @@ public class ExecucaoEvento {
      * @param ocorridoEm     instante do evento
      * @return evento reconstituído
      */
-    public static ExecucaoEvento reconstitute(Long id,
-                                              UUID uuid,
+    public static ExecucaoEvento reconstitute(UUID uuid,
                                               UUID execucaoUuid,
                                               UUID osUuid,
                                               TipoEventoExecucao tipoEvento,
@@ -106,7 +103,6 @@ public class ExecucaoEvento {
                                               String payload,
                                               LocalDateTime ocorridoEm) {
         return ExecucaoEvento.builder()
-                .id(id)
                 .uuid(uuid)
                 .execucaoUuid(execucaoUuid)
                 .osUuid(osUuid)

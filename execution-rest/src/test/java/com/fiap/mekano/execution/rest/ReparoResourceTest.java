@@ -5,14 +5,12 @@ import com.fiap.mekano.execution.domain.model.Execucao;
 import com.fiap.mekano.execution.domain.model.FaseExecucao;
 import com.fiap.mekano.execution.domain.model.OutboxEvent;
 import com.fiap.mekano.execution.domain.model.StatusExecucao;
-import com.fiap.mekano.execution.domain.port.out.ExecucaoRepositoryPort;
 import com.fiap.mekano.execution.domain.port.out.OsClientPort;
-import com.fiap.mekano.execution.domain.port.out.OutboxEventPort;
 import com.fiap.mekano.execution.domain.valueobject.PrioridadeExecucao;
 import com.fiap.mekano.execution.domain.valueobject.StatusOs;
-import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
 import io.restassured.http.ContentType;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
@@ -37,18 +35,13 @@ import static org.mockito.Mockito.when;
  * Testes de integração dos comandos de reparo, pausa, retomada e finalização assíncrona.
  */
 @QuarkusTest
+@TestSecurity(user = "teste", roles = {"recepcionista", "mecanico", "administrador"})
 class ReparoResourceTest extends IntegracaoTestBase {
 
     private static final LocalDateTime AGORA = LocalDateTime.of(2026, 12, 12, 18, 0);
 
     @InjectMock
     OsClientPort osClientPort;
-
-    @Inject
-    ExecucaoRepositoryPort execucaoRepository;
-
-    @Inject
-    OutboxEventPort outboxEventPort;
 
     @Test
     void deveIniciarReparoEPausarERetomarSemChamarOsNovamente() {
@@ -102,7 +95,7 @@ class ReparoResourceTest extends IntegracaoTestBase {
     }
 
     @Test
-    void deveReconciliar422DoOsAoIniciarReparo() {
+    void deveReconciliar409DoOsAoIniciarReparo() {
         UUID osUuid = prepararAguardandoReparo();
         UUID mecanico = novoUuid();
         doThrow(AppException.transicaoInvalida("recusado"))
@@ -168,7 +161,7 @@ class ReparoResourceTest extends IntegracaoTestBase {
         UUID osUuid = prepararEmReparo();
         finalizar(osUuid, "primeira").statusCode(202);
 
-        finalizar(osUuid, "segunda").statusCode(422);
+        finalizar(osUuid, "segunda").statusCode(409);
 
         assertThat(contar("outbox_events")).isEqualTo(1);
     }
@@ -177,9 +170,8 @@ class ReparoResourceTest extends IntegracaoTestBase {
     void deveReprocessarFinalizacaoReutilizandoEventoExistente() {
         UUID osUuid = novoUuid();
         UUID eventId = novoUuid();
-        semearExecucao(osUuid, StatusExecucao.FALHA_FINALIZACAO);
-        QuarkusTransaction.requiringNew().run(() -> outboxEventPort.salvar(
-                OutboxEvent.pendente(eventId, osUuid, "ExecucaoFinalizada", "{}", AGORA)));
+        semearExecucao(osUuid, StatusExecucao.FALHA_FINALIZACAO, eventId);
+        semearOutbox(OutboxEvent.pendente(eventId, osUuid, "ExecucaoFinalizada", "{}", AGORA));
 
         given().basePath(API)
                 .contentType(ContentType.JSON)
@@ -190,15 +182,13 @@ class ReparoResourceTest extends IntegracaoTestBase {
                 .body("eventId", equalTo(eventId.toString()));
 
         assertThat(contar("outbox_events")).isEqualTo(1);
-        int attempts = QuarkusTransaction.requiringNew().call(() -> ((Number) entityManager
-                .createNativeQuery("select attempts from outbox_events").getSingleResult()).intValue());
-        assertThat(attempts).isZero();
+        assertThat(itens("outbox_events").get(0).get("ATTEMPTS").n()).isEqualTo("0");
     }
 
     @Test
     void deveCriarEventoAoReprocessarSemOutboxAnterior() {
         UUID osUuid = novoUuid();
-        semearExecucao(osUuid, StatusExecucao.FALHA_FINALIZACAO);
+        semearExecucao(osUuid, StatusExecucao.FALHA_FINALIZACAO, null);
 
         given().basePath(API)
                 .contentType(ContentType.JSON)
@@ -219,7 +209,7 @@ class ReparoResourceTest extends IntegracaoTestBase {
                 .contentType(ContentType.JSON)
                 .body(Map.of())
                 .when().post("/execucoes/{osUuid}/reprocessar-finalizacao", osUuid)
-                .then().statusCode(422);
+                .then().statusCode(409);
     }
 
     private io.restassured.response.ValidatableResponse finalizar(UUID osUuid, String observacao) {
@@ -255,17 +245,16 @@ class ReparoResourceTest extends IntegracaoTestBase {
         return osUuid;
     }
 
-    private void semearExecucao(UUID osUuid, StatusExecucao status) {
+    private void semearExecucao(UUID osUuid, StatusExecucao status, UUID finalizacaoEventId) {
         LocalDateTime solicitadaEm = status == StatusExecucao.FALHA_FINALIZACAO ? AGORA : null;
-        Execucao execucao = Execucao.reconstitute(null, novoUuid(), osUuid, novoUuid(), novoUuid(),
+        Execucao execucao = Execucao.reconstitute(novoUuid(), osUuid, novoUuid(), novoUuid(),
                 "Ruído ao frear", status, FaseExecucao.ENCERRAMENTO, null,
                 PrioridadeExecucao.padrao(), novoUuid(), null, null, AGORA, AGORA, AGORA,
-                AGORA, solicitadaEm, null, null, null, 0L);
-        QuarkusTransaction.requiringNew().run(() -> execucaoRepository.salvar(execucao));
+                AGORA, solicitadaEm, null, null, null, AGORA, false, finalizacaoEventId, null);
+        semear(execucao);
     }
 
     private String payloadOutbox() {
-        return QuarkusTransaction.requiringNew().call(() -> (String) entityManager
-                .createNativeQuery("select payload from outbox_events").getSingleResult());
+        return itens("outbox_events").get(0).get("PAYLOAD").s();
     }
 }

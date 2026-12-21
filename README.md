@@ -51,9 +51,8 @@ estrangeiras entre bancos. O Execution **não** chama o Supplies; o consumo de p
 | Java | 17 |
 | Quarkus | 3.36.0 |
 | Maven | Multi-módulo (wrapper) |
-| PostgreSQL | 16 |
-| Flyway | Migrations |
-| Hibernate ORM / Panache | Persistência |
+| Amazon DynamoDB (AWS SDK v2, `quarkus-amazon-dynamodb`) | Persistência (ADR-009); DynamoDB Local nos testes, LocalStack no Compose |
+| Micrometer | Métricas (`/q/metrics`) e contador `execution_falha_definitiva_total` |
 | MapStruct | Mapeamento |
 | Lombok | Redução de boilerplate |
 | SmallRye OpenAPI | Swagger/OpenAPI |
@@ -69,15 +68,14 @@ Clean Architecture, no mesmo padrão dos demais serviços Mekano:
 ```text
 execution-rest            (Quarkus app / resources / DTOs)
   ├── execution-application (services / casos de uso)
-  ├── execution-infrastructure (JPA / repositórios / mappers / migrations / SQS / clients)
+  ├── execution-infrastructure (DynamoDB / repositórios / SQS / clients / métricas)
   └── execution-domain (models / VOs / eventos / ports / exceptions)
 ```
 
 - Pacote base: `com.fiap.mekano.execution.*`
 - Prefixo REST: `quarkus.rest.path=/api/v1`
-- Banco: `mekano_execution`
+- Banco: DynamoDB (tabelas `execucoes`, `execucao_eventos`, `outbox_events`, `processed_events`)
 - Porta da API: `8084`
-- Porta do PostgreSQL: `5436`
 - LocalStack: `4566`
 
 ### 4.1 Fluxo resumido
@@ -106,7 +104,25 @@ Detalhes em [`docs/01-arquitetura.md`](docs/01-arquitetura.md) e
 
 - `MessageGroupId = osUuid` e `MessageDeduplicationId = eventId`.
 - Outbox transacional no produtor e `processed_events` no consumidor.
-- DLQ com `maxReceiveCount=5`.
+- DLQ com `maxReceiveCount=5`. Mensagem inválida (JSON ilegível, sem `eventId` ou `osUuid`) vai **direto** à DLQ, sem redelivery (RN-047, ERR-015).
+- Falha definitiva (outbox `FAILED` ou DLQ esgotada) incrementa `execution_falha_definitiva_total{origem,tipo}` e registra log de erro com `osUuid` (RN-048); a regra de alerta está em [`observability/alerts/execution-falha-definitiva.yml`](observability/alerts/execution-falha-definitiva.yml).
+
+### 4.3 Saga coreografada (RN-049, ADR-010)
+
+Não há orquestrador: cada serviço reage a eventos e publica o seu. O Execution participa da
+saga da OS assim:
+
+| Passo | Quem | Evento | Compensação |
+|---|---|---|---|
+| 1 | OS | `OrdemDeServicoCriada` | OS cancela e publica `OSCancelada` |
+| 2 | Execution | admite na fila (consome `OrdemDeServicoCriada`) | `OSCancelada` → `CANCELADA`, sai da fila (RN-009) |
+| 3 | OS / Billing | orçamento aprovado → `OsTransitioned` AGUARDANDO_APROVACAO → AGUARDANDO_EXECUCAO | `OsTransitioned` AGUARDANDO_EXECUCAO → AGUARDANDO_APROVACAO tira a OS da fila; na reaprovação ela é recriada com nova data de entrada (RN-043) |
+| 4 | Execution | reparo concluído → publica `ExecucaoFinalizada` v1.0 (outbox) | falha de cobrança: o OS publica `OsTransitioned` FINALIZADA → EM_EXECUCAO e o Execution reabre a execução em `EM_REPARO` e a devolve à fila (RN-014) |
+| 5 | OS | consome estoque e publica `OSFinalizada` | Execution marca `FINALIZADA` (sai da fila) |
+
+Garantias: outbox transacional (`TransactWriteItems` grava estado, histórico e outbox juntos),
+idempotência por `eventId` (`processed_events`), reprocessamento com o **mesmo** `eventId` (RN-008)
+e reconciliação por consulta ao OS quando a confirmação não chega no prazo.
 
 ## 5. Estrutura de pastas
 
@@ -141,7 +157,7 @@ Mekano-Execution-Service-API/
 - Docker Desktop
 - Maven Wrapper (`./mvnw` / `mvnw.cmd`)
 
-### 6.2 Subir banco + LocalStack + API
+### 6.2 Subir LocalStack + API
 
 ```bash
 cp .env.example .env
@@ -152,8 +168,7 @@ Serviços:
 
 | Serviço | Container | Porta |
 |---|---|---|
-| PostgreSQL | `execution-db` | `5436` |
-| LocalStack | `execution-localstack` | `4566` |
+| LocalStack (SNS, SQS, DynamoDB) | `execution-localstack` | `4566` |
 | API | `execution-api` | `8084` |
 
 A API ficará disponível em:
@@ -166,14 +181,14 @@ A API ficará disponível em:
 ### 6.3 Rodar em modo dev (Maven)
 
 ```bash
-docker compose up -d execution-db localstack
+docker compose up -d localstack
 ./mvnw quarkus:dev -pl execution-rest -am
 ```
 
 No Windows:
 
 ```powershell
-docker compose up -d execution-db localstack
+docker compose up -d localstack
 .\mvnw.cmd quarkus:dev -pl execution-rest -am
 ```
 
@@ -188,30 +203,34 @@ docker compose up -d --build --wait
 
 > `docker compose down -v` é destrutivo e remove apenas os volumes locais do Execution.
 
-## 7. Banco de dados e DBeaver
+## 7. Banco de dados (DynamoDB)
 
-| Configuração | Valor |
-|---|---|
-| Driver | PostgreSQL |
-| Host | `localhost` |
-| Porta | `5436` |
-| Database | `mekano_execution` |
-| Usuário | `mekano` |
-| Senha | `mekano` |
+Tabelas, chaves e índices (DATA_MODEL §2.5; ADR-009):
 
-As migrations ficam em
-[`execution-infrastructure/src/main/resources/db/migration`](execution-infrastructure/src/main/resources/db/migration)
-e são versionadas na Sprint 1 (V1–V4).
+| Tabela | Chave | Índices |
+|---|---|---|
+| `execucoes` | PK `OS_UUID` | `gsi_fila` (PK `FILA_STATUS`, SK `FILA_ORDEM`, esparso), `gsi_status` (`STATUS`, `ENTROU_EM`), `gsi_mecanico` (`MECANICO_UUID`, `ENTROU_EM`) |
+| `execucao_eventos` | PK `OS_UUID`, SK `OCORRIDO_EM_SEQ` | histórico imutável (append-only) |
+| `outbox_events` | PK `EVENT_ID` | `gsi_pendentes` (`STATUS_PENDENTE`, `CREATED_AT`; esparso), TTL |
+| `processed_events` | PK `EVENTO_ID` | TTL |
+
+`FILA_ORDEM = (9 - PRIORIDADE)#ENTROU_EM#OS_UUID`: a fila é a leitura das 5 partições de
+`gsi_fila` em ordem (Em execução, Aguardando execução, Aguardando aprovação, Em diagnóstico,
+Recebida), prioridade 9 primeiro e, no empate, a mais antiga (RN-013). A OS sai da fila removendo
+`FILA_STATUS`/`FILA_ORDEM` (RN-043; Finalizadas/Entregues, `FINALIZACAO_SOLICITADA` e
+`FALHA_FINALIZACAO` não aparecem). O bloqueio otimista usa `VERSION` em `ConditionExpression`.
+
+Em desenvolvimento as tabelas são criadas na subida (`EXECUTION_DYNAMODB_CRIAR_TABELAS=true`);
+na AWS elas são provisionadas por Terraform (RN-050), em [`terraform/`](terraform/README.md).
 
 ## 8. Variáveis de ambiente
 
 | Variável | Default | Descrição |
 |---|---|---|
-| `EXECUTION_DB_NAME` | `mekano_execution` | Nome do banco local |
-| `EXECUTION_DB_USER` | `mekano` | Usuário do banco |
-| `EXECUTION_DB_PASSWORD` | `mekano` | Senha do banco |
-| `EXECUTION_DB_PORT` | `5436` | Porta exposta do PostgreSQL |
-| `EXECUTION_DB_URL` | `jdbc:postgresql://localhost:5436/mekano_execution` | JDBC usada fora do Compose |
+| `DYNAMODB_ENDPOINT_OVERRIDE` | vazio (`%dev`: `http://localhost:4566`) | Endpoint do DynamoDB (LocalStack/Local) |
+| `EXECUTION_DYNAMODB_CRIAR_TABELAS` | `false` (`%dev`/`%test`: `true`) | Cria as tabelas na subida |
+| `MEKANO_DYNAMODB_TABLE_PREFIX` | vazio | Prefixo opcional das tabelas |
+| `MEKANO_EVENTS_INBOUND_DLQ_URL` | vazio | DLQ da fila de entrada (mensagem inválida vai direto) |
 | `EXECUTION_API_PORT` | `8084` | Porta exposta da API |
 | `EXECUTION_HTTP_PORT` | `8084` | Porta HTTP interna do Quarkus |
 | `OS_SERVICE_URL` | `http://localhost:8080` | URL do OS Service |
@@ -221,21 +240,24 @@ e são versionadas na Sprint 1 (V1–V4).
 | `OS_INBOUND_QUEUE_URL` | vazio | Fila de saída para o OS |
 | `EXECUTION_SQS_CONSUMER_ENABLED` | `false` | Liga o consumer |
 | `EXECUTION_OUTBOX_RELAY_ENABLED` | `false` | Liga o relay do outbox |
-| `EXECUTION_PERMITIR_SIMULACAO` | `true` (dev/test) | Habilita `simular-aprovacao` |
+| (`mekano.execution.permitir-simulacao`) | `true` só em `%dev`/`%test` | `simular-aprovacao` responde 403 (ERR-075) fora desses perfis |
 
 ## 9. Endpoints
 
-Nenhum endpoint de negócio foi implementado nesta etapa. A fundação expõe apenas
-os endpoints operacionais do Quarkus:
+Endpoints operacionais do Quarkus:
 
 | Método | Endpoint | Descrição |
 |---|---|---|
 | GET | `/q/health` | Health checks (`live` e `ready`) |
-| GET | `/q/openapi` | Especificação OpenAPI |
-| GET | `/q/swagger-ui` | Swagger UI |
-| GET | `/q/metrics` | Métricas Prometheus |
+| GET | `/q/openapi` | Especificação OpenAPI (somente `dev` e `test`; desativado em produção) |
+| GET | `/q/swagger-ui` | Swagger UI (somente `dev` e `test`) |
+| GET | `/q/metrics` | Métricas Prometheus (sem token; ver nota abaixo) |
 
-Os contratos planejados estão em [`docs/04-contratos-api.md`](docs/04-contratos-api.md):
+> **Exceção de segurança:** a SECURITY.md §1 declara que apenas `/q/health/**` fica aberto em produção. `/q/metrics`
+> permanece sem autenticação porque o scraper do Prometheus no cluster não envia token. Essa exceção será registrada
+> na SECURITY.md pelo time de requisitos (esta API não edita a spec). Restrinja o acesso por NetworkPolicy/rede interna.
+
+Os contratos de negócio estão em [`docs/04-contratos-api.md`](docs/04-contratos-api.md):
 
 - `GET/POST/PATCH /api/v1/fila...`
 - `GET /api/v1/execucoes...`
@@ -247,9 +269,10 @@ Os contratos planejados estão em [`docs/04-contratos-api.md`](docs/04-contratos
 ./mvnw -B verify
 ```
 
-- Testes por módulo com JUnit 5, Mockito, AssertJ e REST Assured.
-- Cobertura via JaCoCo em `**/target/site/jacoco`.
-- CI executa build/testes, valida o Compose, sobe banco + LocalStack + API e verifica `/q/health/ready`.
+- Testes por módulo com JUnit 5, Mockito, AssertJ e REST Assured. Os testes de adapters e de integração usam **DynamoDB Local em processo** (sem Docker; as bibliotecas nativas são copiadas para `target/native-libs`).
+- **Gate de cobertura (RN-052-3):** o módulo `execution-coverage` une os dados de todos os módulos e falha o `verify` abaixo de **80%** de instruções. Relatório agregado em `execution-coverage/target/site/jacoco/index.html`.
+- Evidência da última medição local: **89,8% de instruções**, **89,6% de linhas**, **66,1% de ramos** (187 testes, 0 falhas).
+- CI executa build/testes (com o gate), valida o Compose, sobe LocalStack + API e verifica `/q/health/ready`.
 - A suíte funcional Newman será adicionada no Sprint 5.
 
 ## 11. Branches e fluxo de entrega

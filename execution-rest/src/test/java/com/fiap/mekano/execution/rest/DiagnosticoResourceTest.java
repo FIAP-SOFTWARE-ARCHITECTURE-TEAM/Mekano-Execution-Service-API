@@ -7,6 +7,7 @@ import com.fiap.mekano.execution.domain.port.out.OsClientPort;
 import com.fiap.mekano.execution.domain.valueobject.StatusOs;
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
 import io.restassured.http.ContentType;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,7 @@ import static org.mockito.Mockito.when;
  * Testes de integração dos comandos de diagnóstico, com o OS Service mockado.
  */
 @QuarkusTest
+@TestSecurity(user = "teste", roles = {"recepcionista", "mecanico", "administrador"})
 class DiagnosticoResourceTest extends IntegracaoTestBase {
 
     private static final UUID REFERENCIA = UUID.fromString("55555555-5555-5555-5555-555555555555");
@@ -66,7 +68,7 @@ class DiagnosticoResourceTest extends IntegracaoTestBase {
     }
 
     @Test
-    void deveConsiderarIdempotenteQuandoOsRetorna422() {
+    void deveConsiderarIdempotenteQuandoOsRetorna409() {
         UUID osUuid = novoUuid();
         admitir(osUuid, 5).statusCode(201);
         doThrow(AppException.transicaoInvalida("recusado"))
@@ -117,7 +119,7 @@ class DiagnosticoResourceTest extends IntegracaoTestBase {
                 .contentType(ContentType.JSON)
                 .body(Map.of("descricao", "Pastilhas gastas"))
                 .when().post("/execucoes/{osUuid}/finalizar-diagnostico", osUuid)
-                .then().statusCode(422);
+                .then().statusCode(409);
 
         verifyNoInteractions(osClientPort);
     }

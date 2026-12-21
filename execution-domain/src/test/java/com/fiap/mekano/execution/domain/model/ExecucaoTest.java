@@ -83,11 +83,11 @@ class ExecucaoTest {
 
     @Test
     void naoDeveAlterarPrioridadeForaDaFila() {
-        Execucao execucao = execucaoEm(StatusExecucao.EM_REPARO, FaseExecucao.REPARO);
+        Execucao execucao = execucaoEm(StatusExecucao.FINALIZADA, FaseExecucao.ENCERRAMENTO);
 
         assertThatThrownBy(() -> execucao.alterarPrioridade(PrioridadeExecucao.de(1), null, AGORA))
                 .isInstanceOf(AppException.class)
-                .extracting("status").isEqualTo(422);
+                .extracting("status").isEqualTo(404);
     }
 
     @Test
@@ -207,10 +207,10 @@ class ExecucaoTest {
 
     @Test
     void deveCalcularAtualizadoEmComoMaiorTimestamp() {
-        Execucao execucao = Execucao.reconstitute(1L, UUID.randomUUID(), OS, CLIENTE, VEICULO, "desc",
+        Execucao execucao = Execucao.reconstitute(UUID.randomUUID(), OS, CLIENTE, VEICULO, "desc",
                 StatusExecucao.EM_REPARO, FaseExecucao.REPARO, null, PrioridadeExecucao.padrao(),
                 MECANICO, null, null, AGORA, AGORA.plusHours(1), AGORA.plusHours(2),
-                AGORA.plusHours(3), null, null, null, null, 0L);
+                AGORA.plusHours(3), null, null, null, null, AGORA, true, null, 0L);
 
         assertThat(execucao.atualizadoEm()).isEqualTo(AGORA.plusHours(3));
     }
@@ -255,7 +255,7 @@ class ExecucaoTest {
 
         assertThatThrownBy(() -> emReparo.iniciarDiagnostico(null, null, AGORA))
                 .isInstanceOf(AppException.class)
-                .extracting("status").isEqualTo(422);
+                .extracting("status").isEqualTo(409);
     }
 
     @Test
@@ -310,7 +310,7 @@ class ExecucaoTest {
         assertThat(aguardando.getStatus()).isEqualTo(StatusExecucao.AGUARDANDO_REPARO);
         assertThatThrownBy(() -> naFila.simularAprovacao(null, AGORA))
                 .isInstanceOf(AppException.class)
-                .extracting("status").isEqualTo(422);
+                .extracting("status").isEqualTo(409);
     }
 
     @Test
@@ -362,7 +362,7 @@ class ExecucaoTest {
 
         assertThatThrownBy(() -> naFila.iniciarReparo(MECANICO, null, AGORA))
                 .isInstanceOf(AppException.class)
-                .extracting("status").isEqualTo(422);
+                .extracting("status").isEqualTo(409);
     }
 
     @Test
@@ -395,7 +395,7 @@ class ExecucaoTest {
                 .extracting("status").isEqualTo(400);
         assertThatThrownBy(() -> naFila.pausar("motivo", AGORA))
                 .isInstanceOf(AppException.class)
-                .extracting("status").isEqualTo(422);
+                .extracting("status").isEqualTo(409);
     }
 
     @Test
@@ -404,7 +404,7 @@ class ExecucaoTest {
 
         assertThatThrownBy(() -> emReparo.retomar(null, AGORA))
                 .isInstanceOf(AppException.class)
-                .extracting("status").isEqualTo(422);
+                .extracting("status").isEqualTo(409);
     }
 
     @Test
@@ -440,15 +440,16 @@ class ExecucaoTest {
 
         assertThatThrownBy(() -> naFila.solicitarFinalizacao(null, AGORA))
                 .isInstanceOf(AppException.class)
-                .extracting("status").isEqualTo(422);
+                .extracting("status").isEqualTo(409);
         assertThatThrownBy(() -> emReparo.reprocessarFinalizacao(null, AGORA))
                 .isInstanceOf(AppException.class)
-                .extracting("status").isEqualTo(422);
+                .extracting("status").isEqualTo(409);
     }
 
     private Execucao execucaoEm(StatusExecucao status, FaseExecucao fase) {
-        return Execucao.reconstitute(1L, UUID.randomUUID(), OS, CLIENTE, VEICULO, "desc",
+        return Execucao.reconstitute(UUID.randomUUID(), OS, CLIENTE, VEICULO, "desc",
                 status, fase, null, PrioridadeExecucao.padrao(), null, null, null,
-                AGORA, null, null, null, null, null, null, null, 0L);
+                AGORA, null, null, null, null, null, null, null, AGORA,
+                status.filaStatus() != null, null, 0L);
     }
 }

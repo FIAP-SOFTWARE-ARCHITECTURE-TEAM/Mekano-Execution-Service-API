@@ -1,6 +1,7 @@
 package com.fiap.mekano.execution.application.event;
 
 import com.fiap.mekano.execution.domain.model.Execucao;
+import com.fiap.mekano.execution.domain.valueobject.Instantes;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -68,14 +69,10 @@ public record ExecucaoFinalizadaPayload(UUID eventId,
                 .append("\"execucaoUuid\":").append(texto(execucaoUuid == null ? null : execucaoUuid.toString())).append(',')
                 .append("\"mecanicoUuid\":").append(texto(mecanicoUuid == null ? null : mecanicoUuid.toString())).append(',')
                 .append("\"observacao\":").append(texto(observacao)).append(',')
-                .append("\"finalizadaEm\":").append(texto(instante(finalizadaEm))).append(',')
-                .append("\"occurredAt\":").append(texto(instante(occurredAt)))
+                .append("\"finalizadaEm\":").append(texto(Instantes.formatarContrato(finalizadaEm))).append(',')
+                .append("\"occurredAt\":").append(texto(Instantes.formatarContrato(occurredAt)))
                 .append('}')
                 .toString();
-    }
-
-    private static String instante(LocalDateTime valor) {
-        return valor == null ? null : valor.toString();
     }
 
     private static String texto(String valor) {

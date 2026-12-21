@@ -1,0 +1,18 @@
+# Regra de alerta do Execution (RN-048-3) para Grafana/Prometheus.
+# Dispara quando um evento esgota as tentativas: outbox em FAILED (publicacao de ExecucaoFinalizada)
+# ou mensagem de entrada esgotada rumo a DLQ. O log de erro correspondente traz o osUuid.
+groups:
+  - name: mekano-execution-falha-definitiva
+    rules:
+      - alert: ExecutionFalhaDefinitivaDeEvento
+        expr: increase(execution_falha_definitiva_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          service: mekano-execution
+        annotations:
+          summary: "Execution: falha definitiva de processamento de evento ({{ $labels.origem }})"
+          description: >-
+            Evento do tipo {{ $labels.tipo }} esgotou as tentativas (origem={{ $labels.origem }}).
+            Busque no log o registro "Falha definitiva de processamento" com o osUuid e use
+            POST /api/v1/execucoes/{osUuid}/reprocessar-finalizacao quando for ExecucaoFinalizada.

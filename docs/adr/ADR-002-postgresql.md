@@ -1,6 +1,6 @@
 # ADR-002 — PostgreSQL 16 + Flyway
 
-**Status:** Aceito
+**Status:** Substituído pela ADR-009 do produto (DynamoDB) — ver [`ADR-009-dynamodb.md`](ADR-009-dynamodb.md)
 **Data:** 2026-12-11
 
 ## Contexto
