@@ -307,3 +307,14 @@ Regras:
 ## 13. Licença
 
 Projeto acadêmico — FIAP. Uso educacional.
+
+## Deploy (AWS / EKS)
+
+O workflow `.github/workflows/cd.yml` roda em push na `main` e por `workflow_dispatch`: testes, imagem no GHCR, `terraform/app` e deploy no cluster `mekano-eks` (namespace `mekano`). Ele não destrói nada e para com mensagem clara se faltar pré-requisito.
+
+Antes do primeiro deploy:
+
+- Stacks da infra compartilhada, do OS (`terraform/app`, que cria `os-events.fifo` e `os-inbound.fifo`) e do Mekano-Serverless aplicados.
+- Workflow `Infra Database (Terraform)` aplicado (4 tabelas DynamoDB, sem prefixo).
+- Valores gravados no Secrets Manager: `mekano/dev/auth/jwt-public-key` e `mekano/dev/auth/servico/execution`.
+- GitHub: variable `AWS_ROLE_ARN` e secret `GHCR_PULL_TOKEN` (PAT classic com `read:packages`). Variable `AUTH_API_URL` (output `auth_api_endpoint` do Mekano-Serverless); `OS_SERVICE_URL` é opcional (padrão: Service interno do OS).

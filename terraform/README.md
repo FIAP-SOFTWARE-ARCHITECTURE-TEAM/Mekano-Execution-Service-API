@@ -29,4 +29,4 @@ Se usar `dynamodb_table_prefix`, informe o mesmo valor nos dois stacks e em `MEK
 | `irsa_role_arn` | anotação `eks.amazonaws.com/role-arn` do ServiceAccount `mekano-execution-service` |
 
 O pod também precisa de `EXECUTION_SQS_CONSUMER_ENABLED=true` e `EXECUTION_OUTBOX_RELAY_ENABLED=true`.
-Manifestos Kubernetes e pipeline de deploy ainda não existem neste repositório.
+O deploy é feito por `.github/workflows/cd.yml` com os manifestos de `k8s/` (ver seção Deploy do README da raiz).
