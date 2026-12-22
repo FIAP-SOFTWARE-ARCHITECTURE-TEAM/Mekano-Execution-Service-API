@@ -11,6 +11,8 @@ COPY execution-domain/pom.xml execution-domain/pom.xml
 COPY execution-application/pom.xml execution-application/pom.xml
 COPY execution-infrastructure/pom.xml execution-infrastructure/pom.xml
 COPY execution-rest/pom.xml execution-rest/pom.xml
+# Só o POM: o módulo está no reactor, mas não entra no pacote da imagem
+COPY execution-coverage/pom.xml execution-coverage/pom.xml
 
 # Converte CRLF → LF (Windows), ajusta permissões e dá posse ao UID 185
 RUN find . \( -name "mvnw" -o -name "*.sh" -o -name "maven-wrapper.properties" \) -exec sed -i 's/\r$//' {} + \
