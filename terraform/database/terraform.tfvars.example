@@ -1,0 +1,5 @@
+# Copie para terraform.tfvars (gitignored) apenas se precisar sobrescrever os defaults.
+aws_region  = "us-east-1"
+environment = "prod"
+
+dynamodb_table_prefix = ""

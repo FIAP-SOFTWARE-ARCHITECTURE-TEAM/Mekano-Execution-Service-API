@@ -48,12 +48,24 @@ public enum StatusExecucao {
     }
 
     /**
-     * Indica se a execução está aguardando ação e, portanto, ocupa a fila.
+     * Partição da fila (RN-013) correspondente ao status, quando o status pode ocupar a fila.
      *
-     * @return {@code true} para {@link #AGUARDANDO_DIAGNOSTICO} e {@link #AGUARDANDO_REPARO}
+     * <p>Mapeamento do DATA_MODEL §2.5.1: {@code AGUARDANDO_DIAGNOSTICO} é Recebida;
+     * {@code AGUARDANDO_REPARO} é Aguardando execução; {@code EM_REPARO} e {@code PAUSADA} são Em
+     * execução. Finalização solicitada, falha de finalização, finalizada e cancelada ficam fora
+     * da fila (CR-007).</p>
+     *
+     * @return partição da fila ou {@code null} quando o status nunca ocupa a fila
      */
-    public boolean estaNaFila() {
-        return this == AGUARDANDO_DIAGNOSTICO || this == AGUARDANDO_REPARO;
+    public FilaStatus filaStatus() {
+        return switch (this) {
+            case AGUARDANDO_DIAGNOSTICO -> FilaStatus.RECEBIDA;
+            case EM_DIAGNOSTICO -> FilaStatus.EM_DIAGNOSTICO;
+            case AGUARDANDO_APROVACAO -> FilaStatus.AGUARDANDO_APROVACAO;
+            case AGUARDANDO_REPARO -> FilaStatus.AGUARDANDO_EXECUCAO;
+            case EM_REPARO, PAUSADA -> FilaStatus.EM_EXECUCAO;
+            case FINALIZACAO_SOLICITADA, FINALIZADA, FALHA_FINALIZACAO, CANCELADA -> null;
+        };
     }
 
     /**

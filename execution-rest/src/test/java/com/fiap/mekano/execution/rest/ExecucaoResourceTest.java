@@ -2,6 +2,7 @@ package com.fiap.mekano.execution.rest;
 
 import io.restassured.http.ContentType;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -14,6 +15,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.notNullValue;
 
 @QuarkusTest
+@TestSecurity(user = "teste", roles = {"recepcionista", "mecanico", "administrador"})
 class ExecucaoResourceTest extends IntegracaoTestBase {
 
     @Test

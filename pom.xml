@@ -16,6 +16,7 @@
         <module>execution-application</module>
         <module>execution-infrastructure</module>
         <module>execution-rest</module>
+        <module>execution-coverage</module>
     </modules>
 
     <properties>
@@ -35,6 +36,7 @@
         <assertj.version>3.27.3</assertj.version>
         <surefire-plugin.version>3.5.4</surefire-plugin.version>
         <jacoco.version>0.8.15</jacoco.version>
+        <dynamodb-local.version>2.6.1</dynamodb-local.version>
         <skipITs>true</skipITs>
     </properties>
 

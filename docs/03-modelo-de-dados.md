@@ -1,7 +1,12 @@
 # Modelo de dados — Mekano Execution Service API
 
-**Banco:** `mekano_execution` (PostgreSQL 16)
-**Migrations:** `execution-infrastructure/src/main/resources/db/migration`
+> **Atualização (Onda 6, ADR-009):** a persistência migrou de PostgreSQL/Flyway para **DynamoDB**.
+> O modelo vigente (tabelas `execucoes`, `execucao_eventos`, `outbox_events`, `processed_events` e
+> índices `gsi_fila`, `gsi_status`, `gsi_mecanico`, `gsi_pendentes`) está descrito no README (seção 7) e
+> na fonte de verdade `specs/DATA_MODEL.md §2.5` do repositório de documentação. O texto relacional
+> abaixo é histórico.
+
+**Banco vigente:** DynamoDB (tabelas `execucoes`, `execucao_eventos`, `outbox_events`, `processed_events`); o texto relacional abaixo é histórico (PostgreSQL 16 `mekano_execution`).
 
 ---
 
@@ -27,8 +32,9 @@
 | 3 | `V3__create_processed_events.sql` | `processed_events` |
 | 4 | `V4__create_outbox_events.sql` | `outbox_events` |
 
-> As migrations serão criadas no Sprint 1. O smoke test aplica V1–V4 do zero com Flyway + H2
-> em modo PostgreSQL; a validação integral usa o PostgreSQL 16 do Compose.
+> **Vigente (ADR-009):** não há migrations. As 4 tabelas DynamoDB são criadas na subida em dev/teste
+> (`EXECUTION_DYNAMODB_CRIAR_TABELAS=true`) e por Terraform na AWS. Os testes usam DynamoDB Local em processo.
+> A tabela acima (V1–V4/Flyway) é apenas histórico da versão PostgreSQL.
 
 ---
 
@@ -248,4 +254,4 @@ docker compose down -v
 docker compose up -d --build
 ```
 
-O Flyway aplica V1–V4 no startup. O DBeaver deve ser reconectado após o reset.
+As 4 tabelas DynamoDB são recriadas no startup do LocalStack/DynamoDB Local (`EXECUTION_DYNAMODB_CRIAR_TABELAS=true`); não há Flyway nem DBeaver.

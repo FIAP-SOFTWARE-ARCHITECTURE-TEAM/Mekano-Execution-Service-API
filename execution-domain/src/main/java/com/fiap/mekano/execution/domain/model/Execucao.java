@@ -2,6 +2,7 @@ package com.fiap.mekano.execution.domain.model;
 
 import com.fiap.mekano.execution.domain.exception.AppException;
 import com.fiap.mekano.execution.domain.exception.Messages;
+import com.fiap.mekano.execution.domain.valueobject.Instantes;
 import com.fiap.mekano.execution.domain.valueobject.ItemDiagnostico;
 import com.fiap.mekano.execution.domain.valueobject.PrioridadeExecucao;
 import lombok.AccessLevel;
@@ -9,6 +10,7 @@ import lombok.Builder;
 import lombok.Getter;
 
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
@@ -36,12 +38,11 @@ public class Execucao {
      * Transições permitidas entre status operacionais.
      *
      * <p>Transições fora deste mapa são ignoradas pelos eventos (guarda contra eventos fora de
-     * ordem) e rejeitadas nos comandos REST ({@code 422}).</p>
+     * ordem) e rejeitadas nos comandos REST ({@code 409}).</p>
      */
     private static final Map<StatusExecucao, Set<StatusExecucao>> TRANSICOES_PERMITIDAS =
             criarMapaDeTransicoes();
 
-    private Long id;
     private UUID uuid;
     private UUID osUuid;
     private UUID clienteUuid;
@@ -62,6 +63,9 @@ public class Execucao {
     private LocalDateTime finalizadaEm;
     private LocalDateTime canceladaEm;
     private String motivoCancelamento;
+    private LocalDateTime criadoEm;
+    private boolean naFila;
+    private UUID finalizacaoEventId;
     private Long version;
 
     /**
@@ -93,7 +97,7 @@ public class Execucao {
                     "O campo descricaoProblema deve ter no máximo %d caracteres".formatted(DESCRICAO_MAX));
         }
 
-        LocalDateTime instante = agora == null ? LocalDateTime.now() : agora;
+        LocalDateTime instante = agora == null ? LocalDateTime.now(ZoneOffset.UTC) : agora;
 
         return Execucao.builder()
                 .uuid(UUID.randomUUID())
@@ -105,14 +109,14 @@ public class Execucao {
                 .fase(FaseExecucao.DIAGNOSTICO)
                 .prioridade(prioridade == null ? PrioridadeExecucao.padrao() : prioridade)
                 .entrouEm(instante)
-                .version(0L)
+                .criadoEm(instante)
+                .naFila(true)
                 .build();
     }
 
     /**
      * Reconstitui uma execução já persistida.
      *
-     * @param id                     chave primária
      * @param uuid                   UUID público da execução
      * @param osUuid                 identificador da OS
      * @param clienteUuid            identificador do cliente
@@ -133,11 +137,13 @@ public class Execucao {
      * @param finalizadaEm           confirmação da finalização
      * @param canceladaEm            cancelamento
      * @param motivoCancelamento     motivo do cancelamento
+     * @param criadoEm               instante da criação do registro
+     * @param naFila                 {@code true} quando o item tem {@code FILA_STATUS}
+     * @param finalizacaoEventId     eventId do {@code ExecucaoFinalizada} da finalização em curso
      * @param version                versão para lock otimista
      * @return execução reconstituída
      */
-    public static Execucao reconstitute(Long id,
-                                        UUID uuid,
+    public static Execucao reconstitute(UUID uuid,
                                         UUID osUuid,
                                         UUID clienteUuid,
                                         UUID veiculoUuid,
@@ -157,9 +163,11 @@ public class Execucao {
                                         LocalDateTime finalizadaEm,
                                         LocalDateTime canceladaEm,
                                         String motivoCancelamento,
+                                        LocalDateTime criadoEm,
+                                        boolean naFila,
+                                        UUID finalizacaoEventId,
                                         Long version) {
         return Execucao.builder()
-                .id(id)
                 .uuid(uuid)
                 .osUuid(osUuid)
                 .clienteUuid(clienteUuid)
@@ -180,8 +188,56 @@ public class Execucao {
                 .finalizadaEm(finalizadaEm)
                 .canceladaEm(canceladaEm)
                 .motivoCancelamento(motivoCancelamento)
+                .criadoEm(criadoEm)
+                .naFila(naFila)
+                .finalizacaoEventId(finalizacaoEventId)
                 .version(version)
                 .build();
+    }
+
+    /**
+     * Registra a versão devolvida pela persistência após uma gravação bem-sucedida.
+     *
+     * @param novaVersao versão gravada (bloqueio otimista por {@code VERSION})
+     */
+    public void atualizarVersaoPersistida(long novaVersao) {
+        this.version = novaVersao;
+    }
+
+    /**
+     * Registra o {@code eventId} do {@code ExecucaoFinalizada} da finalização em curso, para que o
+     * reenvio (RN-008) preserve a mesma identidade.
+     *
+     * @param eventId identidade do evento de finalização
+     */
+    public void registrarFinalizacaoEventId(UUID eventId) {
+        this.finalizacaoEventId = eventId;
+    }
+
+    /**
+     * Partição da fila em que a execução está, quando está na fila.
+     *
+     * @return partição ou vazio quando a OS está fora da fila
+     */
+    public Optional<FilaStatus> filaStatus() {
+        return naFila && status != null
+                ? Optional.ofNullable(status.filaStatus())
+                : Optional.empty();
+    }
+
+    /**
+     * Chave de ordenação {@code FILA_ORDEM}: {@code <9 - prioridade>#<ENTROU_EM>#<OS_UUID>}
+     * (DATA_MODEL §2.5.1); a ordem crescente dá a prioridade mais alta e, em seguida, a mais
+     * antiga primeiro.
+     *
+     * @return chave de ordenação ou vazio quando a OS está fora da fila
+     */
+    public Optional<String> filaOrdem() {
+        if (filaStatus().isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of("%d#%s#%s".formatted(prioridade.ordemDaFila(),
+                Instantes.formatar(entrouEm), osUuid));
     }
 
     /**
@@ -204,7 +260,7 @@ public class Execucao {
      * @param observacao     observação opcional
      * @param agora          instante do evento
      * @return evento gerado ou vazio quando a prioridade não mudou
-     * @throws AppException {@code 422} quando a execução não está na fila
+     * @throws AppException {@code 404} (ERR-034) quando a OS está fora da fila
      */
     public Optional<ExecucaoEvento> alterarPrioridade(PrioridadeExecucao novaPrioridade,
                                                       String observacao,
@@ -231,7 +287,7 @@ public class Execucao {
      * @param observacao observação opcional
      * @param agora     instante do evento
      * @return evento gerado ou vazio quando o mecânico é o mesmo
-     * @throws AppException {@code 422} quando a execução não está na fila
+     * @throws AppException {@code 404} (ERR-034) quando a OS está fora da fila
      */
     public Optional<ExecucaoEvento> atribuirMecanico(UUID mecanico, String observacao, LocalDateTime agora) {
         exigirNaFila();
@@ -337,7 +393,7 @@ public class Execucao {
     /**
      * Valida se o diagnóstico pode ser iniciado no estado atual.
      *
-     * @throws AppException {@code 422} quando o status não permite início de diagnóstico
+     * @throws AppException {@code 409} quando o status não permite início de diagnóstico
      */
     public void validarInicioDiagnostico() {
         if (status != StatusExecucao.AGUARDANDO_DIAGNOSTICO && status != StatusExecucao.EM_DIAGNOSTICO) {
@@ -382,7 +438,7 @@ public class Execucao {
     /**
      * Valida se o diagnóstico pode ser finalizado no estado atual.
      *
-     * @throws AppException {@code 422} quando o status não é {@code EM_DIAGNOSTICO}
+     * @throws AppException {@code 409} quando o status não é {@code EM_DIAGNOSTICO}
      */
     public void validarFinalizacaoDiagnostico() {
         if (status != StatusExecucao.EM_DIAGNOSTICO) {
@@ -433,7 +489,7 @@ public class Execucao {
     /**
      * Valida se o reparo pode ser iniciado no estado atual.
      *
-     * @throws AppException {@code 422} quando o status não permite início de reparo
+     * @throws AppException {@code 409} quando o status não permite início de reparo
      */
     public void validarInicioReparo() {
         if (status != StatusExecucao.AGUARDANDO_REPARO && status != StatusExecucao.EM_REPARO) {
@@ -553,11 +609,78 @@ public class Execucao {
      * @return evento de histórico
      */
     public Optional<ExecucaoEvento> reprocessarFinalizacao(String observacao, LocalDateTime agora) {
+        if (status == StatusExecucao.FINALIZACAO_SOLICITADA) {
+            // RN-008: a finalização ainda não confirmada pode ser reenviada sem mudar de estado.
+            return Optional.empty();
+        }
         if (status != StatusExecucao.FALHA_FINALIZACAO) {
             throw AppException.transicaoInvalida(Messages.reprocessamentoNaoPermitido(status));
         }
         return Optional.of(transicionar(StatusExecucao.FINALIZACAO_SOLICITADA,
                 OrigemEvento.COMANDO_API, observacao, null, agora));
+    }
+
+    /**
+     * Tira a OS da fila quando ela volta a Aguardando aprovação por recusa de reserva
+     * ({@code AGUARDANDO_REPARO → AGUARDANDO_APROVACAO}, só por reconciliação; RN-043, CR-004).
+     *
+     * <p>Remove {@code FILA_STATUS} e {@code FILA_ORDEM}; a prioridade manual é preservada para a
+     * recriação na reaprovação.</p>
+     *
+     * @param origem     origem do evento
+     * @param observacao observação opcional
+     * @param agora      instante do evento
+     * @return evento de histórico ou vazio quando a execução não está em {@code AGUARDANDO_REPARO}
+     */
+    public Optional<ExecucaoEvento> retirarDaFilaPorRecusaDeReserva(OrigemEvento origem,
+                                                                    String observacao,
+                                                                    LocalDateTime agora) {
+        if (status != StatusExecucao.AGUARDANDO_REPARO) {
+            return Optional.empty();
+        }
+        StatusExecucao anterior = status;
+        FaseExecucao faseAnterior = fase;
+        status = StatusExecucao.AGUARDANDO_APROVACAO;
+        fase = StatusExecucao.AGUARDANDO_APROVACAO.fasePadrao();
+        naFila = false;
+        if (observacao != null && !observacao.isBlank()) {
+            ultimaObservacao = truncar(observacao, OBSERVACAO_MAX);
+        }
+        return Optional.of(registrarEvento(TipoEventoExecucao.ESTADO_RECONCILIADO, anterior, status,
+                faseAnterior, fase, origem, observacao, null, agora));
+    }
+
+    /**
+     * Reabre em {@code EM_REPARO} a execução finalizada quando a OS volta de {@code FINALIZADA}
+     * por falha de cobrança (RN-014, CR-001; mecanismo proposto).
+     *
+     * <p>O item volta à fila em Em execução, com {@code FILA_ORDEM} regravada, prioridade
+     * preservada e o {@code ENTROU_EM} original (proposto no DATA_MODEL §2.5.1).</p>
+     *
+     * @param origem     origem do evento (reconciliação)
+     * @param observacao observação opcional
+     * @param agora      instante do evento
+     * @return evento de histórico ou vazio quando a execução não está {@code FINALIZADA}
+     */
+    public Optional<ExecucaoEvento> reabrirPorFalhaDeCobranca(OrigemEvento origem,
+                                                              String observacao,
+                                                              LocalDateTime agora) {
+        if (status != StatusExecucao.FINALIZADA) {
+            return Optional.empty();
+        }
+        StatusExecucao anterior = status;
+        FaseExecucao faseAnterior = fase;
+        status = StatusExecucao.EM_REPARO;
+        fase = StatusExecucao.EM_REPARO.fasePadrao();
+        naFila = true;
+        finalizadaEm = null;
+        finalizacaoSolicitadaEm = null;
+        finalizacaoEventId = null;
+        if (observacao != null && !observacao.isBlank()) {
+            ultimaObservacao = truncar(observacao, OBSERVACAO_MAX);
+        }
+        return Optional.of(registrarEvento(TipoEventoExecucao.ESTADO_RECONCILIADO, anterior, status,
+                faseAnterior, fase, origem, observacao, null, agora));
     }
 
     /**
@@ -596,7 +719,8 @@ public class Execucao {
         StatusExecucao statusNovo = StatusExecucao.CANCELADA;
         FaseExecucao faseAnterior = fase;
         status = statusNovo;
-        canceladaEm = agora == null ? LocalDateTime.now() : agora;
+        naFila = false;
+        canceladaEm = agora == null ? LocalDateTime.now(ZoneOffset.UTC) : agora;
         motivoCancelamento = truncar(motivo, MOTIVO_MAX);
         if (motivo != null && !motivo.isBlank()) {
             ultimaObservacao = truncar(motivo, OBSERVACAO_MAX);
@@ -612,7 +736,7 @@ public class Execucao {
      * @return {@code true} quando o status é de fila
      */
     public boolean estaNaFila() {
-        return status != null && status.estaNaFila();
+        return filaStatus().isPresent();
     }
 
     /**
@@ -653,7 +777,7 @@ public class Execucao {
                                         LocalDateTime agora) {
         StatusExecucao anterior = status;
         FaseExecucao faseAnterior = fase;
-        LocalDateTime instante = agora == null ? LocalDateTime.now() : agora;
+        LocalDateTime instante = agora == null ? LocalDateTime.now(ZoneOffset.UTC) : agora;
 
         if (novo == StatusExecucao.PAUSADA) {
             statusAnteriorPausa = anterior;
@@ -667,6 +791,16 @@ public class Execucao {
         status = novo;
         FaseExecucao fasePadrao = novo.fasePadrao();
         fase = fasePadrao == null ? faseAnterior : fasePadrao;
+
+        if (novo.filaStatus() == null) {
+            naFila = false;
+        } else if (!naFila && novo == StatusExecucao.AGUARDANDO_REPARO
+                && anterior == StatusExecucao.AGUARDANDO_APROVACAO) {
+            // Reaprovação depois da recusa de reserva (RN-043, CR-005): a OS é recriada na fila com
+            // a data da recriação e a prioridade manual preservada.
+            naFila = true;
+            entrouEm = instante;
+        }
 
         switch (novo) {
             case EM_DIAGNOSTICO -> diagnosticoIniciadoEm = instante;
@@ -697,12 +831,12 @@ public class Execucao {
                                            String payload,
                                            LocalDateTime agora) {
         return ExecucaoEvento.registrar(uuid, osUuid, tipo, anterior, novo, faseAnterior, faseNova,
-                origem, observacao, payload, agora == null ? LocalDateTime.now() : agora);
+                origem, observacao, payload, agora == null ? LocalDateTime.now(ZoneOffset.UTC) : agora);
     }
 
     private void exigirNaFila() {
         if (!estaNaFila()) {
-            throw AppException.transicaoInvalida(Messages.somenteItensDaFila(status));
+            throw AppException.naoEncontrado(Messages.itemFilaNaoEncontrado(osUuid));
         }
     }
 

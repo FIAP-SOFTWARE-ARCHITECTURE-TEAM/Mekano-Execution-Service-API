@@ -9,7 +9,6 @@
 | Java | 17 |
 | Docker Desktop | com Compose v2 |
 | Maven Wrapper | `./mvnw` / `mvnw.cmd` |
-| DBeaver (opcional) | qualquer versão recente |
 | Newman (opcional, Sprint 5) | `npm install -g newman` |
 
 ---
@@ -25,8 +24,8 @@ Serviços:
 
 | Serviço | Container | Porta | Descrição |
 |---|---|---|---|
-| `execution-db` | `execution-db` | `5436` | PostgreSQL 16 |
-| `localstack` | `execution-localstack` | `4566` | SNS/SQS emulados |
+| (removido) | - | - | O PostgreSQL foi substituído por DynamoDB no LocalStack (porta 4566) |
+| `localstack` | `execution-localstack` | `4566` | SNS/SQS/DynamoDB emulados |
 | `execution-api` | `execution-api` | `8084` | API Quarkus |
 
 URLs:
@@ -136,43 +135,37 @@ estáticas de teste.
 
 ---
 
-## 5. Banco e DBeaver
+## 5. Banco de dados local (DynamoDB)
 
-| Configuração | Valor |
-|---|---|
-| Driver | PostgreSQL |
-| Host | `localhost` |
-| Porta | `5436` |
-| Database | `mekano_execution` |
-| Usuário | `mekano` |
-| Senha | `mekano` |
+O Execution usa **DynamoDB** (ADR-009). No Compose, o banco é o DynamoDB emulado pelo LocalStack
+(`http://localhost:4566`, região `us-east-1`, credenciais estáticas `test`/`test`). Não há PostgreSQL,
+Flyway nem DBeaver neste serviço. As tabelas (`execucoes`, `execucao_eventos`, `outbox_events`,
+`processed_events`) são criadas na subida com `EXECUTION_DYNAMODB_CRIAR_TABELAS=true` (padrão em `%dev`/`%test`).
+Nos testes automatizados, o DynamoDB Local roda em processo (sem Docker).
 
-Migrations:
+Consultas úteis com a AWS CLI apontada para o LocalStack:
 
-```text
-execution-infrastructure/src/main/resources/db/migration
-```
+```bash
+export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-1
+EP=http://localhost:4566
 
-Consultas úteis:
+# tabelas existentes
+aws --endpoint-url $EP dynamodb list-tables
 
-```sql
--- fila atual
-SELECT os_uuid, status, fase, prioridade, entrou_em
-FROM execucoes
-WHERE status IN ('AGUARDANDO_DIAGNOSTICO', 'AGUARDANDO_REPARO')
-ORDER BY prioridade ASC, entrou_em ASC, id ASC;
+# fila atual (uma partição do gsi_fila; repita para cada FILA_STATUS)
+aws --endpoint-url $EP dynamodb query --table-name execucoes --index-name gsi_fila \
+  --key-condition-expression "FILA_STATUS = :s" \
+  --expression-attribute-values '{":s":{"S":"AGUARDANDO_REPARO"}}'
 
--- histórico de uma OS
-SELECT tipo_evento, status_anterior, status_novo, origem, ocorrido_em
-FROM execucao_eventos
-WHERE os_uuid = '77777777-7777-7777-7777-777777777777'
-ORDER BY ocorrido_em DESC;
+# histórico de uma OS
+aws --endpoint-url $EP dynamodb query --table-name execucao_eventos \
+  --key-condition-expression "OS_UUID = :o" --no-scan-index-forward \
+  --expression-attribute-values '{":o":{"S":"77777777-7777-7777-7777-777777777777"}}'
 
--- outbox pendente
-SELECT event_id, event_type, status, attempts, last_error, created_at
-FROM outbox_events
-WHERE status <> 'PUBLISHED'
-ORDER BY created_at;
+# outbox pendente
+aws --endpoint-url $EP dynamodb query --table-name outbox_events --index-name gsi_pendentes \
+  --key-condition-expression "STATUS_PENDENTE = :p" \
+  --expression-attribute-values '{":p":{"S":"PENDING"}}'
 ```
 
 ---
@@ -181,11 +174,7 @@ ORDER BY created_at;
 
 | Variável | Default | Descrição |
 |---|---|---|
-| `EXECUTION_DB_NAME` | `mekano_execution` | Nome do banco |
-| `EXECUTION_DB_USER` | `mekano` | Usuário |
-| `EXECUTION_DB_PASSWORD` | `mekano` | Senha |
-| `EXECUTION_DB_PORT` | `5436` | Porta exposta do PostgreSQL |
-| `EXECUTION_DB_URL` | `jdbc:postgresql://localhost:5436/mekano_execution` | JDBC fora do Compose |
+| `DYNAMODB_ENDPOINT_OVERRIDE` | vazio (`%dev`: `http://localhost:4566`) | Endpoint do DynamoDB (LocalStack) |
 | `EXECUTION_API_PORT` | `8084` | Porta exposta da API |
 | `EXECUTION_HTTP_PORT` | `8084` | Porta HTTP interna do Quarkus |
 | `OS_SERVICE_URL` | `http://localhost:8080` | URL do OS Service |
@@ -196,6 +185,12 @@ ORDER BY created_at;
 | `EXECUTION_SQS_CONSUMER_ENABLED` | `false` | Liga o consumer |
 | `EXECUTION_OUTBOX_RELAY_ENABLED` | `false` | Liga o relay |
 | `EXECUTION_PERMITIR_SIMULACAO` | `true` | Habilita `simular-aprovacao` |
+| `MEKANO_JWT_PUBLIC_KEY` / `MEKANO_JWT_PUBLIC_KEY_LOCATION` | vazio | Chave pública EdDSA (PEM) para validar o JWT; sem ela todo token é recusado (401) |
+| `MEKANO_JWT_ISSUER` / `MEKANO_JWT_AUDIENCE` | `mekano-api` | Emissor e audiência exigidos no JWT |
+| `MEKANO_AUTH_URL` | `http://localhost:8090` | URL da função de login (`POST /auth/token/servico`) |
+| `MEKANO_AUTH_SERVICE_ID` | `execution` | Identificador do serviço no login de serviço |
+| `MEKANO_AUTH_SERVICE_SECRET` | vazio | Segredo do serviço (Secrets Manager ou Secret do cluster; nunca no repositório) |
+| `EXECUTION_CORS_ORIGINS` | vazio (`%dev`: localhost:3000 e 4200) | Origens CORS permitidas |
 
 ---
 
@@ -224,8 +219,6 @@ docker compose up -d --build --wait
 | `403` em `simular-aprovacao` | flag desabilitada | `EXECUTION_PERMITIR_SIMULACAO=true` |
 | `503` ao chamar o OS | OS fora do ar ou URL errada | validar `OS_SERVICE_URL` |
 | Porta 8084 ocupada | outro processo | alterar `EXECUTION_API_PORT` |
-| Porta 5436 ocupada | outro Postgres | alterar `EXECUTION_DB_PORT` |
-| Flyway falha | schema residual | `docker compose down -v` |
 
 ### 8.1 Logs
 

@@ -84,7 +84,7 @@ public class OsEventParser {
         if (eventId == null) {
             throw AppException.requisicaoInvalida(Messages.eventoInvalido("eventId ausente"));
         }
-        UUID osUuid = uuid(payload, "osUuid");
+        UUID osUuid = exigirOsUuid(uuid(payload, "osUuid"));
         LocalDateTime occurredAt = data(payload, "occurredAt");
 
         return switch (tipo) {

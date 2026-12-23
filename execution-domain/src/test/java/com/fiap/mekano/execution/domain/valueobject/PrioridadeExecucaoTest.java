@@ -34,11 +34,17 @@ class PrioridadeExecucaoTest {
 
     @Test
     void deveCompararUrgencia() {
-        assertThat(PrioridadeExecucao.de(1).maisUrgenteQue(PrioridadeExecucao.de(5))).isTrue();
-        assertThat(PrioridadeExecucao.de(5).maisUrgenteQue(PrioridadeExecucao.de(1))).isFalse();
+        assertThat(PrioridadeExecucao.de(9).maisUrgenteQue(PrioridadeExecucao.de(5))).isTrue();
+        assertThat(PrioridadeExecucao.de(5).maisUrgenteQue(PrioridadeExecucao.de(9))).isFalse();
     }
 
     @Test
+    void deveOrdenarFilaComNoveNaFrente() {
+        assertThat(PrioridadeExecucao.de(9).ordemDaFila()).isZero();
+        assertThat(PrioridadeExecucao.de(0).ordemDaFila()).isEqualTo(9);
+    }
+
+    
     void deveUsarPadraoCinco() {
         assertThat(PrioridadeExecucao.padrao().getValor()).isEqualTo(5);
     }

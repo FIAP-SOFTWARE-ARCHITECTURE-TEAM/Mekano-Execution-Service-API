@@ -292,7 +292,7 @@ os Sprints 1 e 2, que podem ser validados com a simulação de aprovação.
 ## 9. Definition of Done (por sprint)
 
 - [ ] Código compilando e suíte automatizada verde (`./mvnw -B verify`).
-- [ ] Migrations aplicadas do zero no smoke test (H2 em modo PostgreSQL).
+- [ ] Tabelas DynamoDB criadas do zero no smoke test (DynamoDB Local em processo; ADR-009; antes: migrations Flyway/H2).
 - [ ] Documentação atualizada em `docs/`.
 - [ ] README atualizado quando necessário.
 - [ ] `@RolesAllowed` comentado com TODO nos novos endpoints.

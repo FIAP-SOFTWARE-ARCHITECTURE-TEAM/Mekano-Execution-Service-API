@@ -5,6 +5,7 @@ import com.fiap.mekano.execution.domain.exception.Messages;
 import com.fiap.mekano.execution.domain.port.out.OsClientPort;
 import com.fiap.mekano.execution.domain.valueobject.ItemDiagnostico;
 import com.fiap.mekano.execution.domain.valueobject.StatusOs;
+import com.fiap.mekano.execution.infrastructure.client.auth.ServiceTokenProvider;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.ProcessingException;
@@ -20,31 +21,36 @@ import org.eclipse.microprofile.rest.client.inject.RestClient;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Adaptador da porta {@link OsClientPort} sobre o cliente REST do OS Service.
  *
  * <p>Traduz falhas HTTP do OS para {@link AppException}: {@code 404} → {@code 404},
- * {@code 422} → {@code 422} (reconciliado pelo serviço de aplicação) e indisponibilidade ou
+ * {@code 409} (e o antigo {@code 422}) → {@code 409} (reconciliado pelo serviço de aplicação) e indisponibilidade ou
  * timeout → {@code 503}, sem alterar o estado local.</p>
  */
 @ApplicationScoped
 public class OsServiceClient implements OsClientPort {
 
     private final OsServiceRestClient restClient;
+    private final ServiceTokenProvider tokenProvider;
     private final boolean habilitado;
 
     /**
      * Cria o adaptador.
      *
      * @param restClient cliente REST do OS
+     * @param tokenProvider provedor do token de serviço (invalidado ao receber {@code 401})
      * @param habilitado flag de integração habilitada
      */
     @Inject
     public OsServiceClient(@RestClient OsServiceRestClient restClient,
+                           ServiceTokenProvider tokenProvider,
                            @ConfigProperty(name = "mekano.integration.os-service.enabled",
                                    defaultValue = "true") boolean habilitado) {
         this.restClient = restClient;
+        this.tokenProvider = tokenProvider;
         this.habilitado = habilitado;
     }
 
@@ -58,7 +64,7 @@ public class OsServiceClient implements OsClientPort {
     public StatusOs consultarStatus(UUID osUuid) {
         exigirHabilitado();
         try {
-            OsStatusResponse resposta = restClient.consultarStatus(osUuid);
+            OsStatusResponse resposta = comReautenticacao(() -> restClient.consultarStatus(osUuid));
             return new StatusOs(osUuid, resposta == null ? null : resposta.status());
         } catch (WebApplicationException ex) {
             throw traduzir(ex, osUuid);
@@ -75,7 +81,10 @@ public class OsServiceClient implements OsClientPort {
     public void iniciarDiagnostico(UUID osUuid) {
         exigirHabilitado();
         try {
-            restClient.iniciarDiagnostico(osUuid);
+            comReautenticacao(() -> {
+                restClient.iniciarDiagnostico(osUuid);
+                return null;
+            });
         } catch (WebApplicationException ex) {
             throw traduzir(ex, osUuid);
         }
@@ -97,7 +106,10 @@ public class OsServiceClient implements OsClientPort {
                     .map(item -> new ItemDiagnosticoOsRequest(
                             item.referenciaUuid(), item.tipo().name(), item.quantidade()))
                     .toList();
-            restClient.finalizarDiagnostico(osUuid, new DiagnosticoOsRequest(descricao, itensOs));
+            comReautenticacao(() -> {
+                restClient.finalizarDiagnostico(osUuid, new DiagnosticoOsRequest(descricao, itensOs));
+                return null;
+            });
         } catch (WebApplicationException ex) {
             throw traduzir(ex, osUuid);
         }
@@ -113,9 +125,28 @@ public class OsServiceClient implements OsClientPort {
     public void iniciarExecucao(UUID osUuid, UUID mecanicoUuid, String observacao) {
         exigirHabilitado();
         try {
-            restClient.iniciarExecucao(osUuid, new IniciarExecucaoOsRequest(mecanicoUuid, observacao));
+            comReautenticacao(() -> {
+                restClient.iniciarExecucao(osUuid, new IniciarExecucaoOsRequest(mecanicoUuid, observacao));
+                return null;
+            });
         } catch (WebApplicationException ex) {
             throw traduzir(ex, osUuid);
+        }
+    }
+
+    /**
+     * Executa a chamada e, ao receber {@code 401} (token de serviço expirado ou revogado), descarta o
+     * token em cache e tenta uma única vez de novo com um token novo.
+     */
+    private <T> T comReautenticacao(Supplier<T> chamada) {
+        try {
+            return chamada.get();
+        } catch (WebApplicationException ex) {
+            if (ex.getResponse() == null || ex.getResponse().getStatus() != 401) {
+                throw ex;
+            }
+            tokenProvider.invalidar();
+            return chamada.get();
         }
     }
 
@@ -130,7 +161,7 @@ public class OsServiceClient implements OsClientPort {
         return switch (status) {
             case 400 -> AppException.requisicaoInvalida(Messages.osRecusouRequisicao(osUuid));
             case 404 -> AppException.naoEncontrado(Messages.osNaoEncontrada(osUuid));
-            case 422 -> AppException.transicaoInvalida(Messages.transicaoOsRecusada(osUuid));
+            case 409, 422 -> AppException.transicaoInvalida(Messages.transicaoOsRecusada(osUuid));
             default -> AppException.indisponivel(Messages.osIndisponivel(osUuid));
         };
     }

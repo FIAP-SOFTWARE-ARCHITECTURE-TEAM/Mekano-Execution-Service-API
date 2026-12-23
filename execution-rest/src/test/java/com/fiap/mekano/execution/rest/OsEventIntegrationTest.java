@@ -10,10 +10,9 @@ import com.fiap.mekano.execution.domain.model.FaseExecucao;
 import com.fiap.mekano.execution.domain.model.StatusExecucao;
 import com.fiap.mekano.execution.domain.port.in.ProcessarEventoOsUseCase;
 import com.fiap.mekano.execution.domain.port.in.ResultadoProcessamento;
-import com.fiap.mekano.execution.domain.port.out.ExecucaoRepositoryPort;
 import com.fiap.mekano.execution.domain.valueobject.PrioridadeExecucao;
-import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
@@ -32,15 +31,13 @@ import static org.hamcrest.Matchers.equalTo;
  * finalização e cancelamento, garantindo que eventos duplicados não alterem o estado.</p>
  */
 @QuarkusTest
+@TestSecurity(user = "teste", roles = {"recepcionista", "mecanico", "administrador"})
 class OsEventIntegrationTest extends IntegracaoTestBase {
 
     private static final LocalDateTime AGORA = LocalDateTime.of(2026, 12, 12, 10, 0);
 
     @Inject
     ProcessarEventoOsUseCase processarEvento;
-
-    @Inject
-    ExecucaoRepositoryPort execucaoRepository;
 
     @Test
     void deveAdmitirExatamenteUmaExecucaoPorOs() {
@@ -223,11 +220,11 @@ class OsEventIntegrationTest extends IntegracaoTestBase {
      * de finalização, disponível apenas na Sprint 3).
      */
     private void prepararExecucaoSolicitada(UUID osUuid, UUID mecanico) {
-        Execucao execucao = Execucao.reconstitute(null, UUID.randomUUID(), osUuid, novoUuid(), novoUuid(),
+        Execucao execucao = Execucao.reconstitute(UUID.randomUUID(), osUuid, novoUuid(), novoUuid(),
                 "Ruído ao frear", StatusExecucao.FINALIZACAO_SOLICITADA, FaseExecucao.ENCERRAMENTO,
                 null, PrioridadeExecucao.padrao(), mecanico, null, null,
-                AGORA, AGORA, AGORA, AGORA, AGORA, null, null, null, 0L);
-        QuarkusTransaction.requiringNew().run(() -> execucaoRepository.salvar(execucao));
+                AGORA, AGORA, AGORA, AGORA, AGORA, null, null, null, AGORA, false, null, null);
+        semear(execucao);
     }
 
     private OsTransitionedEvento transicao(UUID osUuid, String anterior, String novo) {

@@ -79,12 +79,23 @@ public class AppException extends RuntimeException {
     }
 
     /**
-     * Transição de estado inválida ({@code 422}).
+     * Transição de estado inválida ({@code 409}, ERR-066; a ADR-004 migra o antigo 422).
      *
      * @param detail detalhe do erro
      * @return exceção configurada
      */
     public static AppException transicaoInvalida(String detail) {
-        return new AppException(422, BASE_TIPO + "transicao-invalida", detail);
+        return new AppException(409, BASE_TIPO + "transicao-invalida", detail);
+    }
+
+    /**
+     * Conflito de concorrência otimista ({@code 409}): a execução foi alterada por outra
+     * operação entre a leitura e a gravação.
+     *
+     * @param detail detalhe do erro
+     * @return exceção configurada
+     */
+    public static AppException concorrencia(String detail) {
+        return new AppException(409, BASE_TIPO + "concorrencia", detail);
     }
 }

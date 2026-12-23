@@ -31,7 +31,8 @@
 | ADR | Tema |
 |---|---|
 | [`ADR-001-stack.md`](adr/ADR-001-stack.md) | Java 17 + Quarkus 3.36 + Maven multi-módulo |
-| [`ADR-002-postgresql.md`](adr/ADR-002-postgresql.md) | PostgreSQL 16 + Flyway |
+| [`ADR-002-postgresql.md`](adr/ADR-002-postgresql.md) | PostgreSQL 16 + Flyway (**substituída pela ADR-009**) |
+| [`ADR-009-dynamodb.md`](adr/ADR-009-dynamodb.md) | DynamoDB como banco do Execution |
 | [`ADR-003-ownership-execucao-vs-os.md`](adr/ADR-003-ownership-execucao-vs-os.md) | Fronteira Execution x OS |
 | [`ADR-004-sqs-localstack.md`](adr/ADR-004-sqs-localstack.md) | SQS/SNS FIFO e LocalStack |
 | [`ADR-005-fila-e-prioridade.md`](adr/ADR-005-fila-e-prioridade.md) | Fila, prioridade e posição |
@@ -61,13 +62,13 @@
 
 ### 3.1 Mapa de portas local
 
-| Serviço | API | PostgreSQL |
+| Serviço | API | Banco local |
 |---|---|---|
-| Registry | `8081` | `5433` |
-| Supplies | `8082` | `5434` |
-| OS | `8080` | `5435` |
-| **Execution** | **`8084`** | **`5436`** |
-| Billing | `8083` | `5437` (ajuste recomendado; hoje usa `5435`) |
+| Registry | `8081` | PostgreSQL `5433` |
+| Supplies | `8082` | PostgreSQL `5434` |
+| OS | `8080` | PostgreSQL `5435` |
+| **Execution** | **`8084`** | **DynamoDB (LocalStack `4566`)** |
+| Billing | `8083` | PostgreSQL `5437` (ajuste recomendado; hoje usa `5435`) |
 
 > O Billing está configurado em `5435`, a mesma porta do PostgreSQL do OS. O ajuste está
 > documentado em `08-conflitos-e-ajustes.md` e no repo do Billing.

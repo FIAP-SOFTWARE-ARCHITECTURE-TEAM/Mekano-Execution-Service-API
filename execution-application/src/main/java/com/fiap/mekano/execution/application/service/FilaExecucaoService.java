@@ -16,12 +16,19 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 /**
- * Consultas da fila de execução.
+ * Consultas da fila de execução (RN-013).
+ *
+ * <p>A fila vem do repositório já na ordem da RN: status (Em execução, Aguardando execução,
+ * Aguardando aprovação, Em diagnóstico, Recebida), prioridade manual (9 é a mais alta) e a mais
+ * antiga primeiro. A posição é o lugar do item na fila completa; a paginação é feita aqui.</p>
  */
 @ApplicationScoped
 public class FilaExecucaoService implements FilaUseCase {
+
+    private static final FiltroFila SEM_FILTRO = new FiltroFila(null, null, null, null, 0, Integer.MAX_VALUE);
 
     private final ExecucaoRepositoryPort execucaoRepository;
     private final RelogioPort relogio;
@@ -44,11 +51,15 @@ public class FilaExecucaoService implements FilaUseCase {
                 ? new FiltroFila(null, null, null, null, 0, 20)
                 : filtro;
 
-        List<ItemFila> content = execucaoRepository.listarFila(aplicado).stream()
-                .map(this::toItemFila)
+        List<Execucao> fila = execucaoRepository.listarFila(aplicado);
+        List<Execucao> filaCompleta = temFiltro(aplicado) ? execucaoRepository.listarFila(SEM_FILTRO) : fila;
+
+        int inicio = (int) Math.min((long) aplicado.page() * aplicado.size(), fila.size());
+        int fim = (int) Math.min((long) inicio + aplicado.size(), fila.size());
+        List<ItemFila> content = fila.subList(inicio, fim).stream()
+                .map(execucao -> toItemFila(execucao, posicao(filaCompleta, execucao)))
                 .toList();
-        long total = execucaoRepository.contarFila(aplicado);
-        return new Pagina<>(content, aplicado.page(), aplicado.size(), total);
+        return new Pagina<>(content, aplicado.page(), aplicado.size(), fila.size());
     }
 
     @Override
@@ -61,13 +72,24 @@ public class FilaExecucaoService implements FilaUseCase {
         if (!execucao.estaNaFila()) {
             throw AppException.naoEncontrado(Messages.itemFilaNaoEncontrado(osUuid));
         }
-        return toItemFila(execucao);
+        List<Execucao> filaCompleta = execucaoRepository.listarFila(SEM_FILTRO);
+        return toItemFila(execucao, posicao(filaCompleta, execucao));
     }
 
-    private ItemFila toItemFila(Execucao execucao) {
-        long itensAFrente = execucaoRepository.contarAntesNaFila(execucao.getFase(),
-                execucao.getPrioridade().getValor(), execucao.getEntrouEm(), execucao.getId());
-        return new ItemFila(execucao, itensAFrente + 1, tempoEsperaMinutos(execucao));
+    private boolean temFiltro(FiltroFila filtro) {
+        return filtro.fase() != null || filtro.status() != null
+                || filtro.mecanicoUuid() != null || filtro.prioridade() != null;
+    }
+
+    private long posicao(List<Execucao> fila, Execucao execucao) {
+        return IntStream.range(0, fila.size())
+                .filter(i -> fila.get(i).getOsUuid().equals(execucao.getOsUuid()))
+                .findFirst()
+                .orElse(fila.size()) + 1L;
+    }
+
+    private ItemFila toItemFila(Execucao execucao, long posicao) {
+        return new ItemFila(execucao, posicao, tempoEsperaMinutos(execucao));
     }
 
     private long tempoEsperaMinutos(Execucao execucao) {

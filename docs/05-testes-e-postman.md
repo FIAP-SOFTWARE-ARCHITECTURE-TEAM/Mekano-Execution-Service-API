@@ -11,7 +11,7 @@
 |---|---|---|---|
 | Domínio | JUnit 5 + AssertJ | Transições, prioridade, invariantes | `execution-domain/src/test` |
 | Application | JUnit 5 + Mockito | Casos de uso, idempotência, orquestração | `execution-application/src/test` |
-| Infraestrutura | `@QuarkusTest` + H2 + Flyway | Repositórios, migrations, mappers, consumer | `execution-infrastructure/src/test` |
+| Infraestrutura | `@QuarkusTest` + DynamoDB Local | Repositórios, migrations, mappers, consumer | `execution-infrastructure/src/test` |
 | REST | `@QuarkusTest` + REST Assured | Contratos, códigos HTTP, erros | `execution-rest/src/test` |
 | Integração OS | WireMock | REST client, retries, `422` idempotente | `execution-infrastructure/src/test` |
 | Mensageria | LocalStack (SQS) + mock | Consumer, outbox relay, DLQ, FIFO | `execution-infrastructure/src/test` |
@@ -21,7 +21,7 @@ Metas:
 
 - Cobertura JaCoCo ≥ **80%** por módulo.
 - Nenhum teste de domínio depende de Quarkus, Docker ou banco.
-- Testes de infraestrutura usam H2 em modo PostgreSQL (`MODE=PostgreSQL`) quando possível.
+- Testes de infraestrutura usam DynamoDB Local em processo (sem Docker).
 
 ---
 

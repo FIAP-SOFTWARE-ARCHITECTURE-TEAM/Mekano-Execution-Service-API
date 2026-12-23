@@ -35,10 +35,10 @@ public class ApiExceptionMapper implements ExceptionMapper<AppException> {
     private String titulo(int status) {
         return switch (status) {
             case 400 -> "Requisição inválida";
+            case 401 -> "Não autenticado";
             case 403 -> "Acesso negado";
             case 404 -> "Não encontrado";
             case 409 -> "Conflito";
-            case 422 -> "Transição inválida";
             case 503 -> "Serviço indisponível";
             default -> "Erro";
         };

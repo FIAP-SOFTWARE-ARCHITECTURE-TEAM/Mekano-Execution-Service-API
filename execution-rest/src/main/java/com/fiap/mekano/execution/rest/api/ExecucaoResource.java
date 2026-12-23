@@ -26,6 +26,8 @@ import com.fiap.mekano.execution.rest.dto.RetomarExecucaoRequest;
 import com.fiap.mekano.execution.rest.dto.SimularAprovacaoRequest;
 import com.fiap.mekano.execution.rest.dto.StatusExecucaoResponse;
 import com.fiap.mekano.execution.rest.mapper.ExecucaoRestMapper;
+import com.fiap.mekano.execution.rest.security.Perfis;
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
@@ -47,8 +49,8 @@ import java.util.UUID;
 /**
  * Endpoints de leitura das execuções.
  *
- * <p>TODO Sprint 4: {@code @RolesAllowed({"mecanico", "admin"})} nos detalhes e
- * {@code @PermitAll} no resumo de status.</p>
+ * <p>Perfis conforme a matriz de SECURITY.md §2.2 (RN-046): o administrador herda mecânico e recepção;
+ * sem token a resposta é 401; perfil sem permissão, 403.</p>
  */
 @Path("/execucoes")
 @RequestScoped
@@ -85,6 +87,7 @@ public class ExecucaoResource {
      * @return página de execuções
      */
     @GET
+    @RolesAllowed({Perfis.RECEPCIONISTA, Perfis.MECANICO, Perfis.ADMINISTRADOR})
     @Operation(summary = "Lista execuções")
     public PaginaResponse<ExecucaoResponse> listar(@QueryParam("status") StatusExecucao status,
                                                    @QueryParam("fase") FaseExecucao fase,
@@ -104,6 +107,7 @@ public class ExecucaoResource {
      */
     @GET
     @Path("/{osUuid}")
+    @RolesAllowed({Perfis.RECEPCIONISTA, Perfis.MECANICO, Perfis.ADMINISTRADOR})
     @Operation(summary = "Detalha a execução de uma OS")
     public ExecucaoResponse consultar(@PathParam("osUuid") UUID osUuid) {
         return mapper.toResponse(execucaoUseCase.consultar(osUuid));
@@ -119,6 +123,7 @@ public class ExecucaoResource {
      */
     @GET
     @Path("/{osUuid}/historico")
+    @RolesAllowed({Perfis.RECEPCIONISTA, Perfis.MECANICO, Perfis.ADMINISTRADOR})
     @Operation(summary = "Lista o histórico de uma execução")
     public PaginaResponse<HistoricoItemResponse> historico(@PathParam("osUuid") UUID osUuid,
                                                            @QueryParam("page") Integer page,
@@ -135,6 +140,7 @@ public class ExecucaoResource {
      */
     @GET
     @Path("/{osUuid}/status")
+    @RolesAllowed({Perfis.RECEPCIONISTA, Perfis.MECANICO, Perfis.ADMINISTRADOR})
     @Operation(summary = "Resumo do status operacional")
     public StatusExecucaoResponse status(@PathParam("osUuid") UUID osUuid) {
         return mapper.toStatus(execucaoUseCase.consultar(osUuid));
@@ -149,6 +155,7 @@ public class ExecucaoResource {
      */
     @POST
     @Path("/{osUuid}/iniciar-diagnostico")
+    @RolesAllowed({Perfis.MECANICO, Perfis.ADMINISTRADOR})
     @Operation(summary = "Inicia o diagnóstico de uma OS")
     public ExecucaoResponse iniciarDiagnostico(@PathParam("osUuid") UUID osUuid,
                                                @Valid IniciarDiagnosticoRequest request) {
@@ -168,6 +175,7 @@ public class ExecucaoResource {
      */
     @POST
     @Path("/{osUuid}/finalizar-diagnostico")
+    @RolesAllowed({Perfis.MECANICO, Perfis.ADMINISTRADOR})
     @Operation(summary = "Finaliza o diagnóstico de uma OS")
     public ExecucaoResponse finalizarDiagnostico(@PathParam("osUuid") UUID osUuid,
                                                  @Valid FinalizarDiagnosticoRequest request) {
@@ -192,6 +200,7 @@ public class ExecucaoResource {
      */
     @POST
     @Path("/{osUuid}/simular-aprovacao")
+    @RolesAllowed(Perfis.ADMINISTRADOR)
     @Operation(summary = "Simula a aprovação do orçamento (dev/test)")
     public ExecucaoResponse simularAprovacao(@PathParam("osUuid") UUID osUuid,
                                              @Valid SimularAprovacaoRequest request) {
@@ -209,6 +218,7 @@ public class ExecucaoResource {
      */
     @POST
     @Path("/{osUuid}/iniciar-reparo")
+    @RolesAllowed({Perfis.MECANICO, Perfis.ADMINISTRADOR})
     @Operation(summary = "Inicia o reparo de uma OS")
     public ExecucaoResponse iniciarReparo(@PathParam("osUuid") UUID osUuid,
                                           @Valid IniciarReparoRequest request) {
@@ -227,6 +237,7 @@ public class ExecucaoResource {
      */
     @POST
     @Path("/{osUuid}/pausar")
+    @RolesAllowed({Perfis.MECANICO, Perfis.ADMINISTRADOR})
     @Operation(summary = "Pausa localmente a execução")
     public ExecucaoResponse pausar(@PathParam("osUuid") UUID osUuid,
                                    @Valid PausarExecucaoRequest request) {
@@ -244,6 +255,7 @@ public class ExecucaoResource {
      */
     @POST
     @Path("/{osUuid}/retomar")
+    @RolesAllowed({Perfis.MECANICO, Perfis.ADMINISTRADOR})
     @Operation(summary = "Retoma a execução pausada")
     public ExecucaoResponse retomar(@PathParam("osUuid") UUID osUuid,
                                     @Valid RetomarExecucaoRequest request) {
@@ -261,6 +273,7 @@ public class ExecucaoResource {
      */
     @POST
     @Path("/{osUuid}/finalizar")
+    @RolesAllowed({Perfis.MECANICO, Perfis.ADMINISTRADOR})
     @Operation(summary = "Solicita a finalização assíncrona do reparo")
     public Response finalizar(@PathParam("osUuid") UUID osUuid,
                               @Valid FinalizarExecucaoRequest request) {
@@ -281,6 +294,7 @@ public class ExecucaoResource {
      */
     @POST
     @Path("/{osUuid}/reprocessar-finalizacao")
+    @RolesAllowed({Perfis.MECANICO, Perfis.ADMINISTRADOR})
     @Operation(summary = "Reprocessa a finalização de uma execução em falha")
     public Response reprocessarFinalizacao(@PathParam("osUuid") UUID osUuid,
                                            @Valid FinalizarExecucaoRequest request) {

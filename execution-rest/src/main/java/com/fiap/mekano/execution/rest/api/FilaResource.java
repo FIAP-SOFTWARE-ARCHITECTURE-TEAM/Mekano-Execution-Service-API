@@ -15,6 +15,8 @@ import com.fiap.mekano.execution.rest.dto.AtribuirMecanicoRequest;
 import com.fiap.mekano.execution.rest.dto.FilaItemResponse;
 import com.fiap.mekano.execution.rest.dto.PaginaResponse;
 import com.fiap.mekano.execution.rest.mapper.ExecucaoRestMapper;
+import com.fiap.mekano.execution.rest.security.Perfis;
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
@@ -36,7 +38,7 @@ import java.util.UUID;
 /**
  * Endpoints da fila de execução.
  *
- * <p>TODO Sprint 4: habilitar {@code @RolesAllowed({"mecanico", "admin"})}.</p>
+ * <p>Perfis conforme a matriz de SECURITY.md §2.2 (RN-046); escrita também para {@code service:os}.</p>
  */
 @Path("/fila")
 @RequestScoped
@@ -79,6 +81,7 @@ public class FilaResource {
      * @return página de itens da fila
      */
     @GET
+    @RolesAllowed({Perfis.RECEPCIONISTA, Perfis.MECANICO, Perfis.ADMINISTRADOR})
     @Operation(summary = "Lista a fila de execução")
     public PaginaResponse<FilaItemResponse> listar(@QueryParam("fase") FaseExecucao fase,
                                                    @QueryParam("status") StatusExecucao status,
@@ -99,6 +102,7 @@ public class FilaResource {
      */
     @GET
     @Path("/{osUuid}")
+    @RolesAllowed({Perfis.RECEPCIONISTA, Perfis.MECANICO, Perfis.ADMINISTRADOR})
     @Operation(summary = "Consulta um item da fila")
     public FilaItemResponse consultar(@PathParam("osUuid") UUID osUuid) {
         return mapper.toFilaItem(filaUseCase.consultar(osUuid));
@@ -111,6 +115,7 @@ public class FilaResource {
      * @return {@code 201} quando criada, {@code 200} quando já existia
      */
     @POST
+    @RolesAllowed({Perfis.RECEPCIONISTA, Perfis.ADMINISTRADOR, Perfis.SERVICO_OS})
     @Operation(summary = "Admite uma OS na fila")
     public Response admitir(@Valid AdmitirExecucaoRequest request) {
         ResultadoAdmissao resultado = execucaoUseCase.admitir(new AdmitirExecucaoCommand(
@@ -132,6 +137,7 @@ public class FilaResource {
      */
     @PATCH
     @Path("/{osUuid}/prioridade")
+    @RolesAllowed({Perfis.RECEPCIONISTA, Perfis.ADMINISTRADOR, Perfis.SERVICO_OS})
     @Operation(summary = "Altera a prioridade de um item da fila")
     public FilaItemResponse alterarPrioridade(@PathParam("osUuid") UUID osUuid,
                                               @Valid AlterarPrioridadeRequest request) {
@@ -149,6 +155,7 @@ public class FilaResource {
      */
     @PATCH
     @Path("/{osUuid}/mecanico")
+    @RolesAllowed({Perfis.RECEPCIONISTA, Perfis.ADMINISTRADOR, Perfis.SERVICO_OS})
     @Operation(summary = "Atribui um mecânico a um item da fila")
     public FilaItemResponse atribuirMecanico(@PathParam("osUuid") UUID osUuid,
                                              @Valid AtribuirMecanicoRequest request) {

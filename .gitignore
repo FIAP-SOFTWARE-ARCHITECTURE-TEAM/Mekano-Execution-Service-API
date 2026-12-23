@@ -75,3 +75,14 @@ secrets/
 *.orig
 *.rej
 ~$*
+
+# Artefato gerado pelo DynamoDB Local nos testes
+dynamodb-local-metadata.json
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+backend.hcl
+tfplan

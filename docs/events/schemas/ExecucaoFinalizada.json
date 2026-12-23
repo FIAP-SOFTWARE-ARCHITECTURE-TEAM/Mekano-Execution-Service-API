@@ -51,12 +51,14 @@
     "finalizadaEm": {
       "type": "string",
       "format": "date-time",
-      "description": "Instante local em que a finalização foi solicitada."
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$",
+      "description": "Instante UTC em que a finalização foi solicitada (YYYY-MM-DDTHH:mm:ssZ)."
     },
     "occurredAt": {
       "type": "string",
       "format": "date-time",
-      "description": "Instante do evento."
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$",
+      "description": "Instante UTC do evento (YYYY-MM-DDTHH:mm:ssZ)."
     }
   },
   "examples": [
@@ -68,8 +70,8 @@
       "execucaoUuid": "88888888-8888-8888-8888-888888888888",
       "mecanicoUuid": "99999999-9999-9999-9999-999999999999",
       "observacao": "Serviço concluído, freio testado",
-      "finalizadaEm": "2026-12-12T17:30:00",
-      "occurredAt": "2026-12-12T17:30:00"
+      "finalizadaEm": "2026-12-12T17:30:00Z",
+      "occurredAt": "2026-12-12T17:30:00Z"
     }
   ]
 }

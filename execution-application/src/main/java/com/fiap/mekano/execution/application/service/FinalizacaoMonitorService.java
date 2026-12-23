@@ -7,14 +7,14 @@ import com.fiap.mekano.execution.domain.model.ExecucaoEvento;
 import com.fiap.mekano.execution.domain.model.OrigemEvento;
 import com.fiap.mekano.execution.domain.model.StatusExecucao;
 import com.fiap.mekano.execution.domain.port.in.FinalizacaoMonitorUseCase;
-import com.fiap.mekano.execution.domain.port.out.ExecucaoEventoRepositoryPort;
+import com.fiap.mekano.execution.domain.port.out.MudancaExecucao;
+import com.fiap.mekano.execution.domain.port.out.PersistenciaTransacionalPort;
 import com.fiap.mekano.execution.domain.port.out.ExecucaoRepositoryPort;
 import com.fiap.mekano.execution.domain.port.out.OsClientPort;
 import com.fiap.mekano.execution.domain.port.out.RelogioPort;
 import com.fiap.mekano.execution.domain.valueobject.StatusOs;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import jakarta.transaction.Transactional;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
 
@@ -37,7 +37,7 @@ public class FinalizacaoMonitorService implements FinalizacaoMonitorUseCase {
     private static final int LOTE = 50;
 
     private final ExecucaoRepositoryPort execucaoRepository;
-    private final ExecucaoEventoRepositoryPort eventoRepository;
+    private final PersistenciaTransacionalPort persistencia;
     private final OsClientPort osClientPort;
     private final RelogioPort relogio;
     private final long timeoutMinutos;
@@ -46,27 +46,26 @@ public class FinalizacaoMonitorService implements FinalizacaoMonitorUseCase {
      * Cria o monitor.
      *
      * @param execucaoRepository repositório de execuções
-     * @param eventoRepository   repositório de histórico
+     * @param persistencia       gravação atômica
      * @param osClientPort       porta de consulta ao OS
      * @param relogio            relógio de domínio
      * @param timeoutMinutos     minutos até considerar a finalização como não confirmada
      */
     @Inject
     public FinalizacaoMonitorService(ExecucaoRepositoryPort execucaoRepository,
-                                     ExecucaoEventoRepositoryPort eventoRepository,
+                                     PersistenciaTransacionalPort persistencia,
                                      OsClientPort osClientPort,
                                      RelogioPort relogio,
                                      @ConfigProperty(name = "mekano.execution.finalizacao-timeout-minutos",
                                              defaultValue = "10") long timeoutMinutos) {
         this.execucaoRepository = execucaoRepository;
-        this.eventoRepository = eventoRepository;
+        this.persistencia = persistencia;
         this.osClientPort = osClientPort;
         this.relogio = relogio;
         this.timeoutMinutos = Math.max(0, timeoutMinutos);
     }
 
     @Override
-    @Transactional
     public int verificarPendentes() {
         List<Execucao> pendentes = execucaoRepository.listarPorStatuses(
                 List.of(StatusExecucao.FINALIZACAO_SOLICITADA), LOTE);
@@ -93,7 +92,6 @@ public class FinalizacaoMonitorService implements FinalizacaoMonitorUseCase {
     }
 
     @Override
-    @Transactional
     public int reconciliar() {
         List<Execucao> candidatas = execucaoRepository.listarPorStatuses(
                 List.of(StatusExecucao.FINALIZACAO_SOLICITADA, StatusExecucao.FALHA_FINALIZACAO), LOTE);
@@ -123,24 +121,34 @@ public class FinalizacaoMonitorService implements FinalizacaoMonitorUseCase {
         if (!status.estaEm("FINALIZADA")) {
             return ResultadoConsulta.NAO_CONFIRMADA;
         }
+        LocalDateTime agora = relogio.agora();
         Optional<ExecucaoEvento> evento = execucao.finalizar(OrigemEvento.RECONCILIACAO,
-                "Finalização confirmada pelo OS", relogio.agora());
+                "Finalização confirmada pelo OS", agora);
         if (evento.isEmpty()) {
             return ResultadoConsulta.NAO_CONFIRMADA;
         }
-        execucaoRepository.salvar(execucao);
-        eventoRepository.salvar(evento.get());
+        try {
+            persistencia.gravar(MudancaExecucao.comando(execucao, List.of(evento.get()), List.of(), agora));
+        } catch (AppException ex) {
+            LOG.warnf("Conflito ao confirmar a finalização da OS %s; tentará de novo", execucao.getOsUuid());
+            return ResultadoConsulta.INDISPONIVEL;
+        }
         return ResultadoConsulta.CONFIRMADA;
     }
 
     private boolean marcarFalha(Execucao execucao) {
+        LocalDateTime agora = relogio.agora();
         Optional<ExecucaoEvento> evento = execucao.marcarFalhaFinalizacao(
-                Messages.finalizacaoNaoConfirmada(), relogio.agora());
+                Messages.finalizacaoNaoConfirmada(), agora);
         if (evento.isEmpty()) {
             return false;
         }
-        execucaoRepository.salvar(execucao);
-        eventoRepository.salvar(evento.get());
+        try {
+            persistencia.gravar(MudancaExecucao.comando(execucao, List.of(evento.get()), List.of(), agora));
+        } catch (AppException ex) {
+            LOG.warnf("Conflito ao marcar a falha da finalização da OS %s", execucao.getOsUuid());
+            return false;
+        }
         LOG.warnf("Finalização da OS %s marcada como FALHA_FINALIZACAO após timeout",
                 execucao.getOsUuid());
         return true;

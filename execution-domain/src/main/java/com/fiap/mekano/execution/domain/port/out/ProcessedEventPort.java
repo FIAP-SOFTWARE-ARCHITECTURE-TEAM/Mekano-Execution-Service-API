@@ -3,23 +3,18 @@ package com.fiap.mekano.execution.domain.port.out;
 import java.util.UUID;
 
 /**
- * Porta de idempotência dos eventos consumidos.
+ * Porta de consulta da idempotência de entrada ({@code processed_events}).
+ *
+ * <p>A marca é gravada na mesma transação da mudança de estado, via
+ * {@link MudancaExecucao#processado()}.</p>
  */
 public interface ProcessedEventPort {
 
     /**
-     * Verifica se o evento já foi processado.
+     * Indica se o evento já foi aplicado.
      *
-     * @param eventoId identificador do evento
-     * @return {@code true} quando já processado
+     * @param eventoId identidade do evento
+     * @return {@code true} quando já foi processado
      */
     boolean jaProcessado(UUID eventoId);
-
-    /**
-     * Marca o evento como processado na transação atual.
-     *
-     * @param eventoId   identificador do evento
-     * @param tipoEvento tipo do evento
-     */
-    void registrar(UUID eventoId, String tipoEvento);
 }

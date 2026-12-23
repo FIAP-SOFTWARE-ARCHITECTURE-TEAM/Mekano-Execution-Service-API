@@ -1,110 +1,81 @@
 package com.fiap.mekano.execution.application.service;
 
 import com.fiap.mekano.execution.domain.model.OutboxEvent;
-import com.fiap.mekano.execution.domain.port.out.OutboxEventPort;
+import com.fiap.mekano.execution.domain.model.StatusOutboxEvent;
+import com.fiap.mekano.execution.domain.port.out.MetricasFalhaPort;
 import com.fiap.mekano.execution.domain.port.out.OutboxPublisherPort;
-import com.fiap.mekano.execution.domain.port.out.RelogioPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
-/**
- * Testes do relay do outbox.
- */
-@ExtendWith(MockitoExtension.class)
 class OutboxRelayServiceTest {
 
-    private static final LocalDateTime AGORA = LocalDateTime.of(2026, 12, 12, 18, 0);
-    private static final UUID OS = UUID.fromString("77777777-7777-7777-7777-777777777777");
+    private static final LocalDateTime AGORA = LocalDateTime.of(2026, 12, 12, 10, 0);
 
-    @Mock
-    private OutboxEventPort outboxEventPort;
-    @Mock
-    private OutboxPublisherPort outboxPublisherPort;
-    @Mock
-    private RelogioPort relogio;
-
-    private OutboxRelayService service;
+    private MemoriaExecucao memoria;
+    private OutboxPublisherPort publisher;
+    private MetricasFalhaPort metricas;
+    private OutboxRelayService relay;
 
     @BeforeEach
     void setUp() {
-        service = new OutboxRelayService(outboxEventPort, outboxPublisherPort, relogio, 20, 3);
+        memoria = new MemoriaExecucao();
+        publisher = mock(OutboxPublisherPort.class);
+        metricas = mock(MetricasFalhaPort.class);
+        relay = new OutboxRelayService(memoria, publisher, () -> AGORA, metricas, 10, 2);
+    }
+
+    private OutboxEvent evento() {
+        OutboxEvent e = OutboxEvent.pendente(UUID.randomUUID(), UUID.randomUUID(), "ExecucaoFinalizada", "{}", AGORA);
+        memoria.outbox.put(e.eventId(), e);
+        return e;
     }
 
     @Test
-    void devePublicarEMarcarEventosPendentes() {
-        OutboxEvent primeiro = evento(UUID.randomUUID());
-        OutboxEvent segundo = evento(UUID.randomUUID());
-        when(outboxEventPort.buscarPendentes(20)).thenReturn(List.of(primeiro, segundo));
-        when(relogio.agora()).thenReturn(AGORA);
+    void devePublicarEMarcarComoPublicado() {
+        OutboxEvent e = evento();
 
-        int publicados = service.publicarPendentes();
+        assertThat(relay.publicarPendentes()).isEqualTo(1);
 
-        assertThat(publicados).isEqualTo(2);
-        verify(outboxPublisherPort).publicar(primeiro);
-        verify(outboxPublisherPort).publicar(segundo);
-        verify(outboxEventPort).marcarPublicado(primeiro.eventId(), AGORA);
-        verify(outboxEventPort).marcarPublicado(segundo.eventId(), AGORA);
-        verify(outboxEventPort, never()).registrarFalha(any(), anyString(), anyInt(), any());
+        assertThat(memoria.outbox.get(e.eventId()).status()).isEqualTo(StatusOutboxEvent.PUBLISHED);
+        verify(metricas, never()).registrarFalhaDefinitiva(any(), any(), any(), any());
     }
 
     @Test
-    void deveRegistrarFalhaEProsseguirComOsDemaisEventos() {
-        OutboxEvent falho = evento(UUID.randomUUID());
-        OutboxEvent ok = evento(UUID.randomUUID());
-        when(outboxEventPort.buscarPendentes(20)).thenReturn(List.of(falho, ok));
-        when(relogio.agora()).thenReturn(AGORA);
-        doThrow(new IllegalStateException("broker fora"))
-                .when(outboxPublisherPort).publicar(falho);
+    void deveContarTentativaEManterPendenteAteOLimite() {
+        OutboxEvent e = evento();
+        doThrow(new IllegalStateException("sqs fora")).when(publisher).publicar(any());
 
-        int publicados = service.publicarPendentes();
+        assertThat(relay.publicarPendentes()).isZero();
 
-        assertThat(publicados).isEqualTo(1);
-        verify(outboxEventPort).registrarFalha(falho.eventId(), "broker fora", 3, AGORA);
-        verify(outboxEventPort).marcarPublicado(ok.eventId(), AGORA);
-        verify(outboxEventPort, never()).marcarPublicado(eq(falho.eventId()), any());
+        OutboxEvent depois = memoria.outbox.get(e.eventId());
+        assertThat(depois.status()).isEqualTo(StatusOutboxEvent.PENDING);
+        assertThat(depois.attempts()).isEqualTo(1);
+        verify(metricas, never()).registrarFalhaDefinitiva(any(), any(), any(), any());
     }
 
     @Test
-    void deveRegistrarErroComMensagemNulaUsandoNomeDaExcecao() {
-        OutboxEvent falho = evento(UUID.randomUUID());
-        when(outboxEventPort.buscarPendentes(20)).thenReturn(List.of(falho));
-        when(relogio.agora()).thenReturn(AGORA);
-        doThrow(new IllegalStateException())
-                .when(outboxPublisherPort).publicar(falho);
+    void deveMarcarFailedERegistrarMetricaAoEsgotarTentativas() {
+        OutboxEvent e = evento();
+        doThrow(new IllegalStateException("sqs fora")).when(publisher).publicar(any());
 
-        service.publicarPendentes();
+        relay.publicarPendentes();
+        relay.publicarPendentes();
 
-        verify(outboxEventPort).registrarFalha(falho.eventId(), "IllegalStateException", 3, AGORA);
-    }
-
-    @Test
-    void naoDeveFazerNadaSemEventosPendentes() {
-        when(outboxEventPort.buscarPendentes(20)).thenReturn(List.of());
-
-        int publicados = service.publicarPendentes();
-
-        assertThat(publicados).isZero();
-        verify(outboxPublisherPort, never()).publicar(any());
-    }
-
-    private OutboxEvent evento(UUID eventId) {
-        return OutboxEvent.pendente(eventId, OS, "ExecucaoFinalizada", "{}", AGORA);
+        assertThat(memoria.outbox.get(e.eventId()).status()).isEqualTo(StatusOutboxEvent.FAILED);
+        verify(metricas).registrarFalhaDefinitiva(eq(MetricasFalhaPort.ORIGEM_OUTBOX), eq(e.aggregateId()),
+                eq("ExecucaoFinalizada"), eq("sqs fora"));
+        // FAILED não volta a ser publicado automaticamente.
+        assertThat(relay.publicarPendentes()).isZero();
     }
 }

@@ -6,25 +6,19 @@ import com.fiap.mekano.execution.domain.model.Pagina;
 import java.util.UUID;
 
 /**
- * Porta de persistência do histórico append-only de execução.
+ * Porta de leitura do histórico imutável da execução (DynamoDB {@code execucao_eventos}).
+ *
+ * <p>O histórico é append-only e gravado pela {@link PersistenciaTransacionalPort}.</p>
  */
 public interface ExecucaoEventoRepositoryPort {
 
     /**
-     * Persiste um evento de histórico.
-     *
-     * @param evento evento a salvar
-     * @return evento persistido
-     */
-    ExecucaoEvento salvar(ExecucaoEvento evento);
-
-    /**
-     * Lista o histórico de uma OS, do mais recente para o mais antigo.
+     * Lista o histórico da OS, do mais antigo para o mais recente.
      *
      * @param osUuid identificador da OS
-     * @param page   página (0-based)
+     * @param page   página (base 0)
      * @param size   tamanho da página
-     * @return página de eventos
+     * @return página do histórico
      */
     Pagina<ExecucaoEvento> listarPorOsUuid(UUID osUuid, int page, int size);
 }

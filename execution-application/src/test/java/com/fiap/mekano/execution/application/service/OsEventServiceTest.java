@@ -6,202 +6,225 @@ import com.fiap.mekano.execution.domain.event.OsCanceladaEvento;
 import com.fiap.mekano.execution.domain.event.OsExecucaoIniciadaEvento;
 import com.fiap.mekano.execution.domain.event.OsFinalizadaEvento;
 import com.fiap.mekano.execution.domain.event.OsTransitionedEvento;
+import com.fiap.mekano.execution.domain.exception.AppException;
 import com.fiap.mekano.execution.domain.model.Execucao;
-import com.fiap.mekano.execution.domain.model.ExecucaoEvento;
 import com.fiap.mekano.execution.domain.model.FaseExecucao;
+import com.fiap.mekano.execution.domain.model.FilaStatus;
+import com.fiap.mekano.execution.domain.model.OrigemEvento;
 import com.fiap.mekano.execution.domain.model.StatusExecucao;
-import com.fiap.mekano.execution.domain.model.TipoEventoExecucao;
-import com.fiap.mekano.execution.domain.port.in.ExecucaoUseCase;
 import com.fiap.mekano.execution.domain.port.in.ResultadoProcessamento;
-import com.fiap.mekano.execution.domain.port.out.ExecucaoEventoRepositoryPort;
-import com.fiap.mekano.execution.domain.port.out.ExecucaoRepositoryPort;
-import com.fiap.mekano.execution.domain.port.out.ProcessedEventPort;
-import com.fiap.mekano.execution.domain.port.out.RelogioPort;
+import com.fiap.mekano.execution.domain.port.out.MudancaExecucao;
 import com.fiap.mekano.execution.domain.valueobject.PrioridadeExecucao;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@ExtendWith(MockitoExtension.class)
 class OsEventServiceTest {
 
-    private static final LocalDateTime AGORA = LocalDateTime.of(2026, 12, 12, 10, 0);
+    private static final LocalDateTime T0 = LocalDateTime.of(2026, 12, 12, 8, 0);
     private static final UUID OS = UUID.fromString("77777777-7777-7777-7777-777777777777");
-    private static final UUID CLIENTE = UUID.fromString("11111111-1111-1111-1111-111111111111");
-    private static final UUID VEICULO = UUID.fromString("22222222-2222-2222-2222-222222222222");
-    private static final UUID MECANICO = UUID.fromString("99999999-9999-9999-9999-999999999999");
-    private static final UUID EVENTO = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
 
-    @Mock
-    private ExecucaoUseCase execucaoUseCase;
-    @Mock
-    private ExecucaoRepositoryPort execucaoRepository;
-    @Mock
-    private ExecucaoEventoRepositoryPort eventoRepository;
-    @Mock
-    private ProcessedEventPort processedEventPort;
-    @Mock
-    private RelogioPort relogio;
-
+    private MemoriaExecucao memoria;
     private OsEventService service;
 
     @BeforeEach
     void setUp() {
-        service = new OsEventService(execucaoUseCase, execucaoRepository, eventoRepository,
-                processedEventPort, relogio);
+        memoria = new MemoriaExecucao();
+        service = new OsEventService(memoria, memoria, memoria, () -> T0.plusHours(5));
+    }
+
+    private Execucao existente(StatusExecucao status, int prioridade) {
+        FaseExecucao fase = status.fasePadrao();
+        Execucao e = Execucao.reconstitute(UUID.randomUUID(), OS, UUID.randomUUID(), UUID.randomUUID(), "d",
+                status, fase, null, PrioridadeExecucao.de(prioridade), null, null, null, T0, null, null, null,
+                null, null, null, null, T0, status.filaStatus() != null, null, null);
+        memoria.gravar(MudancaExecucao.comando(e, List.of(), List.of(), T0));
+        return e;
+    }
+
+    private OsTransitionedEvento transicao(String de, String para) {
+        return new OsTransitionedEvento(UUID.randomUUID(), OS, de, para, null, T0.plusHours(1));
     }
 
     @Test
-    void deveIgnorarEventoDuplicado() {
-        when(processedEventPort.jaProcessado(EVENTO)).thenReturn(true);
+    void deveAdmitirExecucaoPeloEventoDeCriacaoComOrigemEventoOs() {
+        UUID eventId = UUID.randomUUID();
 
-        ResultadoProcessamento resultado = service.processar(eventoAdmissao(EVENTO));
+        ResultadoProcessamento r = service.processar(new OrdemDeServicoCriadaEvento(eventId, OS,
+                UUID.randomUUID(), UUID.randomUUID(), "ruído", T0));
 
-        assertThat(resultado).isEqualTo(ResultadoProcessamento.DUPLICADO);
-        verifyNoInteractions(execucaoRepository, eventoRepository);
-        verify(processedEventPort, never()).registrar(any(), anyString());
+        assertThat(r).isEqualTo(ResultadoProcessamento.PROCESSADO);
+        Execucao e = memoria.execucoes.get(OS);
+        assertThat(e.getStatus()).isEqualTo(StatusExecucao.AGUARDANDO_DIAGNOSTICO);
+        assertThat(e.getEntrouEm()).isEqualTo(T0);
+        assertThat(memoria.historico).singleElement()
+                .satisfies(h -> assertThat(h.getOrigem()).isEqualTo(OrigemEvento.EVENTO_OS));
+        assertThat(memoria.processados).contains(eventId);
     }
 
     @Test
-    void deveMarcarEventoDesconhecidoComoProcessado() {
-        when(processedEventPort.jaProcessado(EVENTO)).thenReturn(false);
+    void deveSerIdempotentePorEventId() {
+        OrdemDeServicoCriadaEvento evento = new OrdemDeServicoCriadaEvento(UUID.randomUUID(), OS,
+                UUID.randomUUID(), UUID.randomUUID(), "ruído", T0);
+        service.processar(evento);
+        int gravacoes = memoria.gravacoes;
 
-        ResultadoProcessamento resultado = service.processar(
-                new EventoDesconhecido(EVENTO, OS, "EventoInexistente", AGORA));
-
-        assertThat(resultado).isEqualTo(ResultadoProcessamento.IGNORADO);
-        verify(processedEventPort).registrar(EVENTO, "EventoInexistente");
-        verifyNoInteractions(execucaoRepository, eventoRepository);
+        assertThat(service.processar(evento)).isEqualTo(ResultadoProcessamento.DUPLICADO);
+        assertThat(memoria.gravacoes).isEqualTo(gravacoes);
     }
 
     @Test
-    void deveAdmitirOrdemDeServicoCriada() {
-        when(processedEventPort.jaProcessado(EVENTO)).thenReturn(false);
+    void deveIgnorarCriacaoDeOsJaAdmitidaMarcandoComoProcessado() {
+        existente(StatusExecucao.AGUARDANDO_DIAGNOSTICO, 5);
+        UUID eventId = UUID.randomUUID();
 
-        ResultadoProcessamento resultado = service.processar(eventoAdmissao(EVENTO));
+        ResultadoProcessamento r = service.processar(new OrdemDeServicoCriadaEvento(eventId, OS,
+                UUID.randomUUID(), UUID.randomUUID(), "outro", T0));
 
-        assertThat(resultado).isEqualTo(ResultadoProcessamento.PROCESSADO);
-        verify(execucaoUseCase).admitir(any());
-        verify(processedEventPort).registrar(EVENTO, OrdemDeServicoCriadaEvento.TIPO);
+        assertThat(r).isEqualTo(ResultadoProcessamento.IGNORADO);
+        assertThat(memoria.processados).contains(eventId);
     }
 
     @Test
-    void deveReconciliarStatusVindoDoOs() {
-        Execucao execucao = execucaoEm(StatusExecucao.AGUARDANDO_DIAGNOSTICO, FaseExecucao.DIAGNOSTICO);
-        when(processedEventPort.jaProcessado(EVENTO)).thenReturn(false);
-        when(execucaoRepository.buscarPorOsUuid(OS)).thenReturn(Optional.of(execucao));
+    void deveSairDaFilaQuandoOsVoltaDeAguardandoExecucaoParaAguardandoAprovacao() {
+        Execucao e = existente(StatusExecucao.AGUARDANDO_REPARO, 8);
 
-        ResultadoProcessamento resultado = service.processar(new OsTransitionedEvento(
-                EVENTO, OS, "RECEBIDA", "EM_DIAGNOSTICO", "início", AGORA));
+        ResultadoProcessamento r = service.processar(transicao("AGUARDANDO_EXECUCAO", "AGUARDANDO_APROVACAO"));
 
-        assertThat(resultado).isEqualTo(ResultadoProcessamento.PROCESSADO);
-        ArgumentCaptor<Execucao> capturada = ArgumentCaptor.forClass(Execucao.class);
-        verify(execucaoRepository).salvar(capturada.capture());
-        assertThat(capturada.getValue().getStatus()).isEqualTo(StatusExecucao.EM_DIAGNOSTICO);
-        verify(eventoRepository).salvar(any(ExecucaoEvento.class));
+        assertThat(r).isEqualTo(ResultadoProcessamento.PROCESSADO);
+        assertThat(e.getStatus()).isEqualTo(StatusExecucao.AGUARDANDO_APROVACAO);
+        assertThat(e.estaNaFila()).isFalse();
+        assertThat(e.getPrioridade().getValor()).isEqualTo(8);
+        assertThat(memoria.historico).singleElement()
+                .satisfies(h -> assertThat(h.getOrigem()).isEqualTo(OrigemEvento.RECONCILIACAO));
     }
 
     @Test
-    void deveIgnorarStatusDoOsDesconhecido() {
-        when(processedEventPort.jaProcessado(EVENTO)).thenReturn(false);
+    void deveRecriarNaFilaNaReaprovacaoComNovaDataEPrioridadePreservada() {
+        Execucao e = existente(StatusExecucao.AGUARDANDO_REPARO, 8);
+        service.processar(transicao("AGUARDANDO_EXECUCAO", "AGUARDANDO_APROVACAO"));
 
-        ResultadoProcessamento resultado = service.processar(new OsTransitionedEvento(
-                EVENTO, OS, "FINALIZADA", "ENTREGUE", null, AGORA));
+        service.processar(new OsTransitionedEvento(UUID.randomUUID(), OS, "AGUARDANDO_APROVACAO",
+                "AGUARDANDO_EXECUCAO", null, T0.plusHours(3)));
 
-        assertThat(resultado).isEqualTo(ResultadoProcessamento.IGNORADO);
-        verifyNoInteractions(execucaoRepository, eventoRepository);
-        verify(processedEventPort).registrar(EVENTO, OsTransitionedEvento.TIPO);
+        assertThat(e.getStatus()).isEqualTo(StatusExecucao.AGUARDANDO_REPARO);
+        assertThat(e.estaNaFila()).isTrue();
+        assertThat(e.getEntrouEm()).isEqualTo(T0.plusHours(3));
+        assertThat(e.getPrioridade().getValor()).isEqualTo(8);
+        assertThat(e.filaStatus()).contains(FilaStatus.AGUARDANDO_EXECUCAO);
     }
 
     @Test
-    void deveIgnorarTransicaoDeOsSemExecucaoLocal() {
-        when(processedEventPort.jaProcessado(EVENTO)).thenReturn(false);
-        when(execucaoRepository.buscarPorOsUuid(OS)).thenReturn(Optional.empty());
+    void deveReabrirExecucaoFinalizadaQuandoOsVoltaDeFinalizadaPorFalhaDeCobranca() {
+        Execucao e = existente(StatusExecucao.FINALIZADA, 6);
 
-        ResultadoProcessamento resultado = service.processar(new OsTransitionedEvento(
-                EVENTO, OS, "RECEBIDA", "EM_DIAGNOSTICO", null, AGORA));
+        ResultadoProcessamento r = service.processar(transicao("FINALIZADA", "EM_EXECUCAO"));
 
-        assertThat(resultado).isEqualTo(ResultadoProcessamento.IGNORADO);
-        verify(execucaoRepository, never()).salvar(any());
+        assertThat(r).isEqualTo(ResultadoProcessamento.PROCESSADO);
+        assertThat(e.getStatus()).isEqualTo(StatusExecucao.EM_REPARO);
+        assertThat(e.estaNaFila()).isTrue();
+        assertThat(e.getEntrouEm()).isEqualTo(T0);
+        assertThat(e.getPrioridade().getValor()).isEqualTo(6);
+        assertThat(e.filaStatus()).contains(FilaStatus.EM_EXECUCAO);
     }
 
     @Test
-    void deveConfirmarExecucaoIniciadaComMecanico() {
-        Execucao execucao = execucaoEm(StatusExecucao.AGUARDANDO_REPARO, FaseExecucao.REPARO);
-        when(processedEventPort.jaProcessado(EVENTO)).thenReturn(false);
-        when(execucaoRepository.buscarPorOsUuid(OS)).thenReturn(Optional.of(execucao));
+    void deveAplicarTransicoesDoOsComoReconciliacao() {
+        Execucao e = existente(StatusExecucao.AGUARDANDO_DIAGNOSTICO, 5);
 
-        ResultadoProcessamento resultado = service.processar(new OsExecucaoIniciadaEvento(
-                EVENTO, OS, MECANICO, "início do reparo", AGORA));
+        service.processar(transicao("ABERTA", "EM_DIAGNOSTICO"));
 
-        assertThat(resultado).isEqualTo(ResultadoProcessamento.PROCESSADO);
-        assertThat(execucao.getStatus()).isEqualTo(StatusExecucao.EM_REPARO);
-        assertThat(execucao.getMecanicoUuid()).isEqualTo(MECANICO);
-        verify(eventoRepository).salvar(any(ExecucaoEvento.class));
+        assertThat(e.getStatus()).isEqualTo(StatusExecucao.EM_DIAGNOSTICO);
     }
 
     @Test
-    void deveConfirmarFinalizacao() {
-        Execucao execucao = execucaoEm(StatusExecucao.FINALIZACAO_SOLICITADA, FaseExecucao.ENCERRAMENTO);
-        when(processedEventPort.jaProcessado(EVENTO)).thenReturn(false);
-        when(execucaoRepository.buscarPorOsUuid(OS)).thenReturn(Optional.of(execucao));
-
-        ResultadoProcessamento resultado = service.processar(new OsFinalizadaEvento(
-                EVENTO, OS, CLIENTE, UUID.randomUUID(), null, AGORA));
-
-        assertThat(resultado).isEqualTo(ResultadoProcessamento.PROCESSADO);
-        assertThat(execucao.getStatus()).isEqualTo(StatusExecucao.FINALIZADA);
-        verify(eventoRepository).salvar(any(ExecucaoEvento.class));
+    void deveIgnorarTransicaoSemExecucaoLocalOuStatusDesconhecido() {
+        assertThat(service.processar(transicao("ABERTA", "EM_DIAGNOSTICO"))).isEqualTo(ResultadoProcessamento.IGNORADO);
+        existente(StatusExecucao.AGUARDANDO_DIAGNOSTICO, 5);
+        assertThat(service.processar(transicao("ABERTA", "QUALQUER"))).isEqualTo(ResultadoProcessamento.IGNORADO);
     }
 
     @Test
-    void deveCancelarExecucao() {
-        Execucao execucao = execucaoEm(StatusExecucao.EM_REPARO, FaseExecucao.REPARO);
-        when(processedEventPort.jaProcessado(EVENTO)).thenReturn(false);
-        when(execucaoRepository.buscarPorOsUuid(OS)).thenReturn(Optional.of(execucao));
+    void deveConfirmarInicioDeExecucaoPeloMecanico() {
+        Execucao e = existente(StatusExecucao.AGUARDANDO_REPARO, 5);
+        UUID mecanico = UUID.randomUUID();
 
-        ResultadoProcessamento resultado = service.processar(new OsCanceladaEvento(
-                EVENTO, OS, "Cliente desistiu", AGORA));
+        ResultadoProcessamento r = service.processar(new OsExecucaoIniciadaEvento(UUID.randomUUID(), OS, mecanico,
+                null, T0.plusHours(1)));
 
-        assertThat(resultado).isEqualTo(ResultadoProcessamento.PROCESSADO);
-        assertThat(execucao.getStatus()).isEqualTo(StatusExecucao.CANCELADA);
-        ArgumentCaptor<ExecucaoEvento> evento = ArgumentCaptor.forClass(ExecucaoEvento.class);
-        verify(eventoRepository).salvar(evento.capture());
-        assertThat(evento.getValue().getTipoEvento()).isEqualTo(TipoEventoExecucao.EXECUCAO_CANCELADA);
+        assertThat(r).isEqualTo(ResultadoProcessamento.PROCESSADO);
+        assertThat(e.getStatus()).isEqualTo(StatusExecucao.EM_REPARO);
+        assertThat(e.getMecanicoUuid()).isEqualTo(mecanico);
     }
 
     @Test
-    void deveRegistrarEventoProcessadoNaMesmaTransacao() {
-        when(processedEventPort.jaProcessado(EVENTO)).thenReturn(false);
+    void deveConfirmarFinalizacaoPeloEventoOSFinalizadaSaindoDaFila() {
+        Execucao e = existente(StatusExecucao.FINALIZACAO_SOLICITADA, 5);
 
-        service.processar(new EventoDesconhecido(EVENTO, OS, "Outro", AGORA));
+        ResultadoProcessamento r = service.processar(new OsFinalizadaEvento(UUID.randomUUID(), OS,
+                UUID.randomUUID(), UUID.randomUUID(), BigDecimal.TEN, T0.plusHours(1)));
 
-        verify(processedEventPort).registrar(eq(EVENTO), eq("Outro"));
+        assertThat(r).isEqualTo(ResultadoProcessamento.PROCESSADO);
+        assertThat(e.getStatus()).isEqualTo(StatusExecucao.FINALIZADA);
+        assertThat(e.estaNaFila()).isFalse();
     }
 
-    private OrdemDeServicoCriadaEvento eventoAdmissao(UUID eventId) {
-        return new OrdemDeServicoCriadaEvento(eventId, OS, CLIENTE, VEICULO, "Ruído ao frear", AGORA);
+    @Test
+    void deveCancelarExecucaoRemovendoDaFilaEEmUmaSoGravacao() {
+        Execucao e = existente(StatusExecucao.EM_REPARO, 5);
+        int antes = memoria.gravacoes;
+
+        ResultadoProcessamento r = service.processar(new OsCanceladaEvento(UUID.randomUUID(), OS, "cliente", T0));
+
+        assertThat(r).isEqualTo(ResultadoProcessamento.PROCESSADO);
+        assertThat(e.getStatus()).isEqualTo(StatusExecucao.CANCELADA);
+        assertThat(e.estaNaFila()).isFalse();
+        assertThat(memoria.gravacoes).isEqualTo(antes + 1);
     }
 
-    private Execucao execucaoEm(StatusExecucao status, FaseExecucao fase) {
-        return Execucao.reconstitute(1L, UUID.randomUUID(), OS, CLIENTE, VEICULO, "desc",
-                status, fase, null, PrioridadeExecucao.padrao(), null, null, null,
-                AGORA, null, null, null, null, null, null, null, 0L);
+    @Test
+    void deveIgnorarEventoDesconhecidoMarcandoOEventIdComoProcessado() {
+        UUID eventId = UUID.randomUUID();
+
+        ResultadoProcessamento r = service.processar(new EventoDesconhecido(eventId, OS, "Outro", T0));
+
+        assertThat(r).isEqualTo(ResultadoProcessamento.IGNORADO);
+        assertThat(memoria.processados).contains(eventId);
+    }
+
+    @Test
+    void deveTratarCorridaDeDuplicidadeNaGravacaoComoDuplicado() {
+        UUID eventId = UUID.randomUUID();
+        OrdemDeServicoCriadaEvento evento = new OrdemDeServicoCriadaEvento(eventId, OS, UUID.randomUUID(),
+                UUID.randomUUID(), "d", T0);
+        // simula outra instância processando o mesmo evento entre a checagem e a gravação
+        memoria.falhaNaProximaGravacao = AppException.conflito("duplicado");
+        memoria.processados.add(eventId);
+
+        assertThat(service.processar(evento)).isEqualTo(ResultadoProcessamento.DUPLICADO);
+    }
+
+    @Test
+    void devePropagarFalhaDeGravacaoParaReentregaDaMensagem() {
+        memoria.falhaNaProximaGravacao = AppException.concorrencia("versão");
+
+        assertThatThrownBy(() -> service.processar(new OrdemDeServicoCriadaEvento(UUID.randomUUID(), OS,
+                UUID.randomUUID(), UUID.randomUUID(), "d", T0)))
+                .isInstanceOf(AppException.class);
+        assertThat(memoria.execucoes).isEmpty();
+    }
+
+    @Test
+    void deveRejeitarEventoNuloOuSemEventId() {
+        assertThatThrownBy(() -> service.processar(null)).isInstanceOf(AppException.class);
+        assertThatThrownBy(() -> service.processar(new EventoDesconhecido(null, OS, "X", T0)))
+                .isInstanceOf(RuntimeException.class);
     }
 }
