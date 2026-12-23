@@ -1,5 +1,6 @@
 package com.fiap.mekano.execution.infrastructure.event;
 
+import com.fiap.mekano.execution.infrastructure.observability.Rastreamento;
 import com.fiap.mekano.execution.domain.event.EventoOs;
 import com.fiap.mekano.execution.domain.exception.AppException;
 import com.fiap.mekano.execution.domain.port.in.ProcessarEventoOsUseCase;
@@ -134,26 +135,11 @@ public class OsEventSqsConsumer {
      * @param mensagem mensagem recebida do SQS
      */
     void processar(Message mensagem) {
-        String correlacao = correlacaoDe(mensagem);
-        MDC.put("correlationId", correlacao);
-        try {
-            processarMensagem(mensagem);
-        } finally {
-            MDC.remove("correlationId");
-        }
-    }
-
-    private String correlacaoDe(Message mensagem) {
-        Map<String, MessageAttributeValue> atributos = mensagem.messageAttributes();
-        if (atributos != null) {
-            for (String chave : List.of("X-Correlation-Id", "correlationId")) {
-                MessageAttributeValue valor = atributos.get(chave);
-                if (valor != null && valor.stringValue() != null && valor.stringValue().matches("[A-Za-z0-9._-]{1,64}")) {
-                    return valor.stringValue();
-                }
-            }
-        }
-        return mensagem.messageId() == null ? UUID.randomUUID().toString() : mensagem.messageId();
+        Rastreamento.consumir("execution-os-events", atributos(mensagem), mensagem.body(), mensagem.messageId(),
+                () -> {
+                    processarMensagem(mensagem);
+                    return null;
+                });
     }
 
     private void processarMensagem(Message mensagem) {

@@ -1,5 +1,6 @@
 package com.fiap.mekano.execution.infrastructure.dynamo;
 
+import com.fiap.mekano.execution.infrastructure.observability.Rastreamento;
 import com.fiap.mekano.execution.domain.model.Execucao;
 import com.fiap.mekano.execution.domain.model.ExecucaoEvento;
 import com.fiap.mekano.execution.domain.model.FaseExecucao;
@@ -150,6 +151,10 @@ final class ItemMapper {
         Attr.putS(item, Attr.LAST_ERROR, ev.lastError());
         Attr.putS(item, Attr.CREATED_AT, Instantes.formatar(ev.createdAt()));
         Attr.putS(item, Attr.PUBLISHED_AT, Instantes.formatar(ev.publishedAt()));
+        Attr.putS(item, Attr.TRACE_PARENT,
+                ev.traceParent() != null ? ev.traceParent() : Rastreamento.traceparentAtual());
+        Attr.putS(item, Attr.CORRELATION_ID,
+                ev.correlationId() != null ? ev.correlationId() : Rastreamento.correlacaoAtual());
         return item;
     }
 
@@ -163,7 +168,9 @@ final class ItemMapper {
                 (int) Attr.getN(item, Attr.ATTEMPTS, 0),
                 Attr.getS(item, Attr.LAST_ERROR),
                 Instantes.interpretar(Attr.getS(item, Attr.CREATED_AT)),
-                Instantes.interpretar(Attr.getS(item, Attr.PUBLISHED_AT)));
+                Instantes.interpretar(Attr.getS(item, Attr.PUBLISHED_AT)),
+                Attr.getS(item, Attr.TRACE_PARENT),
+                Attr.getS(item, Attr.CORRELATION_ID));
     }
 
     private static <E extends Enum<E>> E enumOuNulo(Class<E> tipo, String valor) {

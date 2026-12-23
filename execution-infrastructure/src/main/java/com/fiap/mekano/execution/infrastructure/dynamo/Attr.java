@@ -61,6 +61,8 @@ final class Attr {
     static final String LAST_ERROR = "LAST_ERROR";
     static final String PUBLISHED_AT = "PUBLISHED_AT";
     static final String TTL = "TTL";
+    static final String TRACE_PARENT = "TRACE_PARENT";
+    static final String CORRELATION_ID = "CORRELATION_ID";
 
     static final String EVENTO_ID = "EVENTO_ID";
     static final String PROCESSADO_EM = "PROCESSADO_EM";

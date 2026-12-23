@@ -19,6 +19,8 @@ import java.util.UUID;
  * @param lastError   último erro de publicação
  * @param createdAt   instante de criação
  * @param publishedAt instante da publicação
+ * @param traceParent contexto W3C de quem gravou o evento (RN-056)
+ * @param correlationId identificador de correlação de quem gravou o evento (RN-056)
  */
 public record OutboxEvent(UUID eventId,
                           UUID aggregateId,
@@ -28,7 +30,17 @@ public record OutboxEvent(UUID eventId,
                           int attempts,
                           String lastError,
                           LocalDateTime createdAt,
-                          LocalDateTime publishedAt) {
+                          LocalDateTime publishedAt,
+                          String traceParent,
+                          String correlationId) {
+
+    /** Evento sem contexto de rastreamento; ele é capturado na gravação (RN-056). */
+    public OutboxEvent(UUID eventId, UUID aggregateId, String eventType, String payload,
+                       StatusOutboxEvent status, int attempts, String lastError, LocalDateTime createdAt,
+                       LocalDateTime publishedAt) {
+        this(eventId, aggregateId, eventType, payload, status, attempts, lastError, createdAt, publishedAt,
+                null, null);
+    }
 
     /**
      * Cria um evento pendente de publicação.

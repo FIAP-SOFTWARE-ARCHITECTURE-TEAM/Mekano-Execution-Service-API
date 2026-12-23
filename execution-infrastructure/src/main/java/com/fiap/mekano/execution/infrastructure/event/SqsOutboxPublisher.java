@@ -1,5 +1,7 @@
 package com.fiap.mekano.execution.infrastructure.event;
 
+import java.util.HashMap;
+import com.fiap.mekano.execution.infrastructure.observability.Rastreamento;
 import com.fiap.mekano.execution.domain.exception.AppException;
 import com.fiap.mekano.execution.domain.exception.Messages;
 import com.fiap.mekano.execution.domain.model.OutboxEvent;
@@ -44,20 +46,25 @@ public class SqsOutboxPublisher implements OutboxPublisherPort {
         if (outboundQueueUrl == null || outboundQueueUrl.isBlank()) {
             throw AppException.indisponivel(Messages.filaSaidaNaoConfigurada());
         }
-        SendMessageRequest request = SendMessageRequest.builder()
-                .queueUrl(outboundQueueUrl)
-                .messageBody(evento.payload())
-                .messageGroupId(evento.aggregateId().toString())
-                .messageDeduplicationId(evento.eventId().toString())
-                .messageAttributes(Map.of("eventType", MessageAttributeValue.builder()
-                        .dataType("String")
-                        .stringValue(evento.eventType())
-                        .build()))
-                .build();
         try {
-            sqsClient.get().sendMessage(request);
+            Rastreamento.publicar("os-inbound", evento.traceParent(), evento.correlationId(), rastreio -> {
+                Map<String, MessageAttributeValue> atributos = new HashMap<>();
+                atributos.put("eventType", texto(evento.eventType()));
+                rastreio.forEach((nome, valor) -> atributos.put(nome, texto(valor)));
+                sqsClient.get().sendMessage(SendMessageRequest.builder()
+                        .queueUrl(outboundQueueUrl)
+                        .messageBody(evento.payload())
+                        .messageGroupId(evento.aggregateId().toString())
+                        .messageDeduplicationId(evento.eventId().toString())
+                        .messageAttributes(atributos)
+                        .build());
+            });
         } catch (SqsException ex) {
             throw AppException.indisponivel(Messages.osIndisponivel(evento.aggregateId()));
         }
+    }
+
+    private static MessageAttributeValue texto(String valor) {
+        return MessageAttributeValue.builder().dataType("String").stringValue(valor).build();
     }
 }

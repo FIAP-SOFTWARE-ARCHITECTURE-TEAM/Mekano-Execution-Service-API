@@ -25,3 +25,6 @@ data:
   EXECUTION_OUTBOX_RELAY_ENABLED: "true"
   # Igual ao maxReceiveCount da fila (terraform sqs_max_receive_count)
   EXECUTION_SQS_MAX_RECEIVE_COUNT: "5"
+
+  # Traces para o Tempo do namespace observability (RN-056); OTEL_SDK_DISABLED="true" desliga
+  OTEL_EXPORTER_OTLP_ENDPOINT: "http://tempo.observability.svc.cluster.local:4317"
